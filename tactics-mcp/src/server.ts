@@ -103,6 +103,7 @@ const WRITE_TOOLS = new Set([
   "upload_image",
   "set_character_art",
   "set_character_notes",
+  "set_character_visibility",
   "add_character_note",
   "edit_character_note",
   "rename_character_note",

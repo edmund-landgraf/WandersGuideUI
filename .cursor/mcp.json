@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "wgui-local": {
+      "command": "npm.cmd",
+      "args": ["run", "--silent", "stdio:local"],
+      "cwd": "D:\\repos\\edmund-landgraf\\WandersGuideUI\\tactics-mcp"
+    }
+  }
+}

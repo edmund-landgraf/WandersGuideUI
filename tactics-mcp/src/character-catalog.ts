@@ -100,6 +100,7 @@ export function summary(row: CharacterRow) {
     className: named(details.class),
     image_url: storedUrl(details.image_url),
     background_image_url: storedUrl(details.background_image_url),
+    visibility: (row.options as { is_public?: unknown } | undefined)?.is_public === true ? "public" : "private",
     updated_at: row.updated_at ?? null,
   };
 }
@@ -491,6 +492,29 @@ export function registerCharacterCatalog(server: McpServer, userId: () => string
         ...report,
         updated_at: saved.data.updated_at ?? null,
       });
+    },
+  );
+
+  server.registerTool(
+    "set_character_visibility",
+    {
+      title: "Public or private character",
+      description: "Sets options.is_public for a character the caller owns. visibility public makes the sheet viewable by anyone with the sheet link. visibility private keeps it to the owner and campaign. Other options keys are kept.",
+      annotations: writes,
+      inputSchema: {
+        characterId: z.number().int(),
+        visibility: z.enum(["public", "private"]),
+      },
+    },
+    async (args) => {
+      const loaded = await loadRow(userId(), args.characterId);
+      if (!loaded.ok) return fail(loaded);
+      const current = loaded.data.options && typeof loaded.data.options === "object"
+        ? { ...(loaded.data.options as Record<string, unknown>) }
+        : {};
+      const saved = await saveRow(userId(), loaded.data, { options: { ...current, is_public: args.visibility === "public" } });
+      if (!saved.ok) return fail(saved);
+      return textResult(args.visibility === "public" ? "Character is public" : "Character is private", summary(saved.data));
     },
   );
 

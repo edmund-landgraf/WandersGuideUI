@@ -23,7 +23,7 @@ WGUI campaign UI (vite app, PM2 "wgui")   +   WG character builder/sheet
 - **What it is:** `tactics-mcp` is the MCP server inside the WanderersGuideUI repo (package name `tactics-mcp`, server name `wgui-tactics`). It describes itself as "Encounter and character data for the GM. Mostly read-only, with scoped writes."
 - **It's separate from AMBA.** Don't point WG clients at AMBA's bridge.
 - **Production:** `https://wgui.wandersguide.site/mcp`. PM2 runs it as `wgui-mcp` from the `tactics-mcp` folder on port 3104. The campaign UI itself runs as the PM2 process `wgui`.
-- **Tools:** there are 112: 48 need the `read` scope and 64 need `write`. 20 encounter tools require `view: "gm"`. The current list is `docs/mcp-tool-directory-95.md` (the filename keeps the old count). The Appendix is an earlier snapshot.
+- **Tools:** there are 119: 50 need the `read` scope and 69 need `write`. 20 encounter tools require `view: "gm"`. The current list is `docs/mcp-tool-directory-95.md` (the filename keeps the old count; the heading is 119). The Appendix is an earlier snapshot.
 - **Two transports:**
   - Streamable HTTP at `/mcp`, from `src/http.ts`.
   - stdio, with two entry points: `src/grokbotBridge.ts` (stdio to a remote HTTP server) and `src/localStdio.ts` (an in-process stdio server for local testing).
@@ -379,7 +379,7 @@ On prod, Apache 2.4 terminates TLS with a Let's Encrypt (certbot) certificate. P
 1. `curl http://127.0.0.1:3104/health` on the server (publicly, `/health` is only reachable if you proxy it; see A7)
 2. `curl https://your-host/.well-known/oauth-authorization-server`. Expect `scopes_supported` to be `["read","write"]`.
 3. `curl -i -X POST https://your-host/mcp`. Expect a 401 with the `WWW-Authenticate` header.
-4. With a token, send `tools/list` and expect **112 tools**. `tools/list` shows every tool to any token; scope is only checked when a tool is called.
+4. With a token, send `tools/list` and expect **119 tools**. `tools/list` shows every tool to any token; scope is only checked when a tool is called.
 5. Call `get_profile`, which should return your Supabase user id. Then try a read such as `list_campaign_characters`.
 6. Check that a read-only token gets `AUTH_REQUIRED` ("MCP token missing scope write for …") on a write tool.
 7. Run `npm run smoke` locally for the full scripted check.
@@ -560,7 +560,7 @@ Each of these would need a new server tool.
 
 ## Appendix: tool reference (snapshot)
 
-These lists are the earlier 95-tool snapshot. They omit later tools (`choose_many`, companions, shops). Parameters and the current 112-tool list are in `docs/mcp-tool-directory-95.md`.
+These lists are the earlier 95-tool snapshot. They omit later tools (`choose_many`, companions, shops, `set_character_visibility`). Parameters and the current 119-tool list are in `docs/mcp-tool-directory-95.md`.
 
 **Campaign, encounter and combat (34).**
 - Read: `get_profile`, `get_campaign_owner_contacts`, `list_campaign_characters`.
@@ -571,7 +571,7 @@ These lists are the earlier 95-tool snapshot. They omit later tools (`choose_man
 
 **Character (28).**
 - Read: `export_character`, `get_character_row`, `list_options`, `list_open_choices`, `list_spell_options`, `convert_coins`, `get_character_notes`.
-- Write: `create_character`, `delete_character`, `choose`, `set_identity`, `set_books`, `add_spell`, `remove_spell`, `set_spells`, `add_inventory_item`, `remove_inventory_item`, `give_money`, `take_money`, `upload_image`, `set_character_art`, `set_character_notes`, `add_character_note`, `edit_character_note`, `rename_character_note`, `delete_character_note`, `set_inventory_item`.
+- Write: `create_character`, `delete_character`, `choose`, `set_identity`, `set_books`, `add_spell`, `remove_spell`, `set_spells`, `add_inventory_item`, `remove_inventory_item`, `give_money`, `take_money`, `upload_image`, `set_character_art`, `set_character_visibility`, `set_character_notes`, `add_character_note`, `edit_character_note`, `rename_character_note`, `delete_character_note`, `set_inventory_item`.
 
 **Homebrew (30).**
 - Read: `wgui_ext_hb_find_*` for content_source, trait, ability_block, ancestry, background, class, archetype, versatile_heritage, class_archetype, item, language, creature, spell and content_update, plus `wgui_ext_hb_get_content_source_stats`.

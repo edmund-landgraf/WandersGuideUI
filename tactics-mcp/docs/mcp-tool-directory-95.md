@@ -1,10 +1,10 @@
-# WGUI MCP tool directory (112 tools)
+# WGUI MCP tool directory (119 tools)
 
-The filename keeps the old "95" count. This file is the current catalog. The count in the heading is the one to use.
+The filename keeps the old "95" count. This file is the current catalog. The count in the heading matches `tools/list` from `createTacticsMcpServer`.
 
-Generated Nov 20, 2026 from the live `wgui` MCP server tool list, with scopes checked against `READ_TOOLS` / `WRITE_TOOLS` in `src/server.ts`.
+Checked Nov 30, 2026 against `READ_TOOLS` / `WRITE_TOOLS` in `src/server.ts`.
 
-**112 tools: 48 require `read`, 64 require `write`.** This includes the 7 campaign/encounter create-update tools and 16 shop tools. `tools/list` returns every tool for any token; scope is enforced at call time. The 20 encounter tools marked **GM** require `view: "gm"`. Groups: campaign / encounter / combat (27), character (28), homebrew `wgui_ext_hb_*` (30), shops (16), plus campaign/encounter writes. Supersedes [mcp-tool-directory.md](./mcp-tool-directory.md) (61 tools, Oct 27). See [adr-oauth.md](./adr-oauth.md).
+**119 tools: 50 require `read`, 69 require `write`.** `tools/list` returns every tool for any token; scope is enforced at call time. The 20 encounter tools marked **GM** require `view: "gm"`. Groups: campaign / encounter / combat (27), character (30), homebrew `wgui_ext_hb_*` (30), shops (18), campaign/encounter writes (10), plus the remaining campaign tools in the first section. Supersedes [mcp-tool-directory.md](./mcp-tool-directory.md) (61 tools, Oct 27). See [adr-oauth.md](./adr-oauth.md).
 
 Common encounter params: `campaignId`, `encounterId`, and for per-combatant tools `combatantId`.
 
@@ -40,16 +40,17 @@ Common encounter params: `campaignId`, `encounterId`, and for per-combatant tool
 | `get_character` | read · GM | PC inventory, notes, details, log | `view`, ids, `combatantId` |
 | `get_monster` | read · GM | Creature inventory, notes, details, log | `view`, ids, `combatantId` |
 
-## Character (28: 8 read, 20 write)
+## Character (30: 8 read, 22 write)
 
 | Tool | Scope | What it does / returns | Required params |
 | --- | --- | --- | --- |
 | `create_character` | write | Creates a character row; returns id, updated_at | none (`name`, `level` optional) |
 | `delete_character` | write | Deletes a character the caller can read | `characterId` |
 | `export_character` | read | Export as JSON (slim/full) or PDF; owner or campaign GM | `characterId` |
-| `get_character_row` | read | Reads a character via find-character (`full` returns row). Summary includes `image_url` and `background_image_url` | none (`id`, `user_id`, `campaignId`) |
+| `get_character_row` | read | Reads a character via find-character (`full` returns row). Summary includes `image_url`, `background_image_url`, and `visibility` (`public` or `private`) | none (`id`, `user_id`, `campaignId`) |
 | `get_character_notes` | read | `notes.pages` (name, icon, color, shared, contents, text) for the owner | `characterId` |
 | `set_character_notes` | write | Append or replace one `notes.pages` entry. Owner only | `characterId`, `mode` (`append`/`replace`), `text` |
+| `set_character_visibility` | write | Sets `options.is_public`. `public` makes the sheet viewable by anyone with the sheet link; `private` keeps it to the owner and campaign. Other option keys are kept. Owner only | `characterId`, `visibility` (`public`/`private`) |
 | `add_character_note` | write | Inserts one `{ name, icon, color, contents }` page. Owner only | `characterId`, `title`, `contents` (`position` optional) |
 | `edit_character_note` | write | Replaces one page's `contents` by `pageIndex` or stored `pageId`. Owner only | `characterId`, `contents`, `pageIndex` or `pageId` |
 | `rename_character_note` | write | Changes one page's `name`. Owner only | `characterId`, `title`, `pageIndex` or `pageId` |
@@ -63,6 +64,7 @@ Common encounter params: `campaignId`, `encounterId`, and for per-combatant tool
 | `choose_many` | write | Batch `choose`: ordered picks, validated like `choose`, one read and one save; returns per-pick results and remaining open choices. Batch the picks you can decide now; a new batch when picks depend on the last one (about 5-7 for level 5). Added after this directory was generated (tool 96) | `characterId`, `picks[{choiceId, optionId}]` (1-50), `atomic?` |
 | `set_identity` | write | Sets ancestry, background, or class | `characterId`, `slot`, `optionId` |
 | `set_books` | write | Adds/removes enabled content sources | `characterId` |
+| `initialize_character` | write | Sets current HP and focus to the calculated maximum. Without `rest`, skips a character whose `reset_hp` is already false. Owner only | `characterId` (`rest` optional) |
 | `add_spell` | write | Adds a spell to a source; optional `prepare` | `characterId`, `spellId`, `rank` |
 | `remove_spell` | write | Removes a spell from a source and its prepared slots | `characterId`, `spellId` |
 | `set_spells` | write | Replaces one source's spell list / prepared slots | `characterId` |
@@ -114,7 +116,7 @@ Create tools upsert: a `record` with `id` updates, omit `id` (or -1) to insert. 
 | `wgui_ext_hb_create_content_update` | write | Insert a PENDING change proposal (does not write the content row) | `type`, `action`, `data`, `content_source_id` |
 | `wgui_ext_hb_delete_content` | write | Delete a homebrew content row (character/campaign/encounter rejected) | `id`, `type` |
 
-## Campaign and encounter create / update (7: 2 read, 5 write)
+## Campaign and encounter create / update (10: 3 read, 7 write)
 
 These tools call stock Wanderer's Guide functions (`find-campaign`, `create-campaign`, `find-encounter`, `create-encounter`). There is no `update-campaign` or `update-encounter`; updates POST the existing row to the matching `create-*` function. No new `wgui-ext-*` functions. No delete tools. Join keys are never returned.
 
@@ -132,13 +134,16 @@ The encounter table has no `notes` column (`EncounterSchema` is name, icon, colo
 | --- | --- | --- | --- |
 | `list_campaigns` | read | Campaigns the caller owns (`find-campaign` `{ user_id }`) | none |
 | `get_campaign` | read | One campaign the caller owns, including art fields `image_url`, `image_focus_y`, `isOwner`. Another owner's row is `CAMPAIGN_FORBIDDEN` | `campaignId` |
+| `get_campaign_notes` | read | Note pages from `wgui-ext-find-campaign-notes`. GM sees every page; a member sees shared pages | `campaignId` |
+| `patch_campaign_notes` | write | Updates one note page. A player can change contents only on a page that is already shared | `campaignId`, `pageIndex`, `pageName` |
+| `add_campaign_note` | write | Appends one note page. GM only | `campaignId`, `name`, `contents` |
 | `create_campaign` | write | Insert via `create-campaign`. Default name `My Campaign`, Phase 1 `meta_data.settings` | none (`name`, `description`, `notes`, `meta_data` optional) |
 | `update_campaign` | write | Merge name/description/notes/`meta_data` then `create-campaign`. Does not clobber existing `meta_data` keys such as `image_url` | `campaignId` |
 | `create_encounter` | write | Insert via `create-encounter`. Omit `campaignId` for standalone (`campaign_id: null`); pass it to file under an owned campaign | none (`name`, `description`, `campaignId`, `meta_data` optional) |
 | `update_encounter` | write | Merge name/description/`meta_data` then `create-encounter`. No notes column. Does not change `campaign_id` | `encounterId` |
 | `set_encounter_campaign` | write | Attach an owned encounter to an owned campaign, or detach (`campaignId` null) | `encounterId`, `campaignId` (nullable) |
 
-## Shops (16: 4 read, 12 write)
+## Shops (18: 5 read, 13 write)
 
 Saved shops live in `syndicated_nodes` with `content_kind: shop`. Each stock line has `source` (`wanderers-guide` or `pf2e`). Line keys are `wanderers-guide:{id}`, `pf2e:{id}`, or with `:formula`. Generated stock is capped by settlement (`village`, `town`, `city`, `metro10`, `metro13`, `metro16`, `metro20`); the default is `village`. Prices are coin strings (pp/gp/sp/cp). The same operations are on `GET/POST/PATCH/DELETE /api/shops`.
 
@@ -147,8 +152,10 @@ Saved shops live in `syndicated_nodes` with `content_kind: shop`. Each stock lin
 | `list_shops` | read | Owned folders and entries; list omits stock descriptions | none |
 | `get_shop` | read | One owned draft plus stock line keys. `shopUrl` is `/shops?id=`; `publicUrl` is `/shops/s/{token}` when published | `shopId` |
 | `get_published_shop` | read | Snapshot from `syndicated_public` | `token` |
-| `search_shop_catalog` | read | WG and/or PF2E equipment hits with `source` | none (`q`, `source`) |
+| `search_shop_catalog` | read | WG, PF2E, and/or Foundry equipment hits with `source` | none (`q`, `source`) |
+| `search_foundry_shop_items` | read | Active Foundry equipment. Use each result's `wgId` with `source=foundry` | none (`q`, `limit`, `formulas`) |
 | `create_shop` | write | Insert entry and return `shopUrl`. `generate` (default true) stocks from catalogs within the settlement level cap. Optional `preset`, `settlement`, `size` (1–500), `sources`, `rarities`, `books`, `markup` | `name` |
+| `create_foundry_shop` | write | Creates a shop whose stock is exactly the given Foundry rows (`wgId` from `search_foundry_shop_items`) | `name`, `items` |
 | `create_shop_folder` | write | Root folder | `name` |
 | `update_shop` | write | Rename and patch draft, including `campaignId`, `settlement`, `books`, `sources`, and `markup` | `shopId` |
 | `resize_shop` | write | Regenerates stock to `size` 1–500, down-weighting the previous lines, still capped by settlement | `shopId`, `size` |

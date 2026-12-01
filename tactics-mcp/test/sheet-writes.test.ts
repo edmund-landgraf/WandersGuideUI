@@ -215,6 +215,38 @@ test("character art, notes, and equip/invest follow the sheet fields", async () 
   setCharacterFetch(null);
 });
 
+test("set_character_visibility writes options.is_public", async () => {
+  let character: Record<string, unknown> = {
+    id: 95,
+    name: "Pip",
+    user_id: "user-1",
+    updated_at: "t0",
+    options: { dice_roller: true },
+  };
+  setCharacterFetch(async (input, init) => {
+    const url = String(input);
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    if (url.endsWith("/find-character")) return jsonResponse({ status: "success", data: character });
+    if (url.endsWith("/update-character")) {
+      character = { ...character, ...body, updated_at: "t1" };
+      return jsonResponse({ status: "success", data: character });
+    }
+    return jsonResponse({ status: "error", message: "unexpected" }, 404);
+  });
+  const client = await connect();
+  const madePublic = await client.callTool({ name: "set_character_visibility", arguments: { characterId: 95, visibility: "public" } });
+  assert.equal(madePublic.isError, undefined);
+  assert.equal((character.options as { is_public?: boolean; dice_roller?: boolean }).is_public, true);
+  assert.equal((character.options as { dice_roller?: boolean }).dice_roller, true);
+  assert.equal((madePublic.structuredContent as { visibility?: string }).visibility, "public");
+  const madePrivate = await client.callTool({ name: "set_character_visibility", arguments: { characterId: 95, visibility: "private" } });
+  assert.equal(madePrivate.isError, undefined);
+  assert.equal((character.options as { is_public?: boolean }).is_public, false);
+  assert.equal((madePrivate.structuredContent as { visibility?: string }).visibility, "private");
+  await client.close();
+  setCharacterFetch(null);
+});
+
 test("campaign art writes meta_data.image_url and image_focus_y for the owner", async () => {
   let campaign: Record<string, unknown> = {
     id: 7,
