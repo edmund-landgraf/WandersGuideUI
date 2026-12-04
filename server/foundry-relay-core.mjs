@@ -16,7 +16,7 @@ const ID_TEXT = /^[A-Za-z0-9]{1,32}$/;
 // Keep in sync with foundry-wanderersguide-import/scripts/foundry-read-relay.js.
 const WORLD_ID_TEXT = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,62}[A-Za-z0-9])?$/;
 
-export function createFoundryRelay({ allowOrigins = [] } = {}) {
+export function createFoundryRelay({ allowOrigins = [], log = () => {} } = {}) {
   const sessions = new Map();
   const byCode = new Map();
 
@@ -44,6 +44,13 @@ export function createFoundryRelay({ allowOrigins = [] } = {}) {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
     if (url.pathname !== '/' && url.pathname !== '') return null;
     return url.origin;
+  }
+
+  function trace(event, fields = {}) {
+    const parts = Object.entries(fields)
+      .filter(([, value]) => value !== undefined && value !== '')
+      .map(([key, value]) => `${key}=${String(value).replace(/\s+/g, ' ')}`);
+    log(`foundry-relay: ${event}${parts.length ? ' ' + parts.join(' ') : ''}`);
   }
 
   function allowed(requestOrigin) {
@@ -214,14 +221,16 @@ export function createFoundryRelay({ allowOrigins = [] } = {}) {
     const worldId = typeof body.worldId === 'string' && WORLD_ID_TEXT.test(body.worldId) ? body.worldId : null;
     const code = typeof body.code === 'string' ? body.code.trim() : '';
     if (!origin || !worldId || code.length < MIN_CODE || code.length > 128) {
-      send(res, 400, { message: 'The Foundry world did not answer.' }, req);
+      trace('connect-rejected', { origin: origin || 'invalid', worldId: worldId || 'invalid', codeLength: code.length });
+      send(res, 400, { message: 'The Foundry world did not answer.', debug: 'connect-rejected' }, req);
       return;
     }
     const previous = byCode.get(code);
     if (previous) {
       const old = sessions.get(previous);
       if (old && old.expires >= Date.now() && (old.worldId !== worldId || old.origin !== origin)) {
-        send(res, 409, { message: 'Connection code rejected.' }, req);
+        trace('connect-conflict', { origin, worldId, heldOrigin: old.origin, heldWorldId: old.worldId });
+        send(res, 409, { message: 'Connection code rejected.', debug: 'connect-conflict' }, req);
         return;
       }
       if (old) dropSession(old);
@@ -239,24 +248,28 @@ export function createFoundryRelay({ allowOrigins = [] } = {}) {
     };
     sessions.set(token, session);
     byCode.set(code, token);
+    trace('connect', { origin, worldId, sessions: sessions.size });
     send(res, 200, { session: token, worldId }, req);
   }
 
   async function wait(req, res) {
     const session = sessionFromToken(req.headers['x-wgi-relay-session']);
     if (!session) {
-      send(res, 401, { message: 'Connection code rejected.' }, req);
+      trace('wait-rejected', { reason: 'no-session' });
+      send(res, 401, { message: 'Connection code rejected.', debug: 'wait-no-session' }, req);
       return;
     }
     touch(session);
     if (session.queued) {
       const job = session.queued;
       session.queued = null;
+      trace('wait-job', { worldId: session.worldId, type: job.type });
       send(res, 200, job, req);
       return;
     }
     if (session.waiter) {
-      send(res, 429, { message: 'The Foundry world did not answer.' }, req);
+      trace('wait-rejected', { worldId: session.worldId, reason: 'already-waiting' });
+      send(res, 429, { message: 'The Foundry world did not answer.', debug: 'already-waiting' }, req);
       return;
     }
     let settled = false;
@@ -276,9 +289,11 @@ export function createFoundryRelay({ allowOrigins = [] } = {}) {
     });
     if (res.writableEnded) return;
     if (!sessions.has(session.token)) {
-      send(res, 401, { message: 'Connection code rejected.' }, req);
+      trace('wait-rejected', { worldId: session.worldId, reason: 'session-ended' });
+      send(res, 401, { message: 'Connection code rejected.', debug: 'wait-session-ended' }, req);
       return;
     }
+    if (job.type !== 'idle') trace('wait-job', { worldId: session.worldId, type: job.type });
     send(res, 200, job, req);
   }
 
@@ -291,13 +306,15 @@ export function createFoundryRelay({ allowOrigins = [] } = {}) {
     const body = await readBody(req, MAX_MODULE_BODY);
     const pending = session.pending;
     if (!pending || body.requestId !== pending.requestId) {
-      send(res, 409, { message: 'The Foundry world did not answer.' }, req);
+      trace('respond-rejected', { worldId: session.worldId, reason: pending ? 'request-mismatch' : 'no-pending' });
+      send(res, 409, { message: 'The Foundry world did not answer.', debug: 'respond-mismatch' }, req);
       return;
     }
     session.pending = null;
     clearTimeout(pending.timer);
     touch(session);
     if (body.worldId !== session.worldId) {
+      trace('respond-rejected', { worldId: session.worldId, bodyWorldId: body.worldId || 'missing', reason: 'world' });
       pending.reject(Object.assign(new Error('world'), { status: 502 }));
       send(res, 200, { ok: false }, req);
       return;
@@ -311,12 +328,22 @@ export function createFoundryRelay({ allowOrigins = [] } = {}) {
     try {
       if (pending.kind === 'list') {
         const characters = listRows(body.characters, session.worldId);
-        if (!characters) pending.reject(Object.assign(new Error('shape'), { status: 502 }));
-        else pending.resolve({ worldId: session.worldId, characters });
+        if (!characters) {
+          trace('respond-rejected', { worldId: session.worldId, kind: 'list', reason: 'shape' });
+          pending.reject(Object.assign(new Error('shape'), { status: 502 }));
+        } else {
+          trace('respond', { worldId: session.worldId, kind: 'list', characters: characters.length });
+          pending.resolve({ worldId: session.worldId, characters });
+        }
       } else {
         const actor = scrubActor(body.actor, pending.actorId);
-        if (!actor) pending.reject(Object.assign(new Error('shape'), { status: 502 }));
-        else pending.resolve({ worldId: session.worldId, actor });
+        if (!actor) {
+          trace('respond-rejected', { worldId: session.worldId, kind: 'actor', reason: 'shape' });
+          pending.reject(Object.assign(new Error('shape'), { status: 502 }));
+        } else {
+          trace('respond', { worldId: session.worldId, kind: 'actor' });
+          pending.resolve({ worldId: session.worldId, actor });
+        }
       }
     } catch (error) {
       pending.reject(Object.assign(new Error('shape'), { status: error.status || 502 }));
@@ -329,12 +356,14 @@ export function createFoundryRelay({ allowOrigins = [] } = {}) {
     const origin = worldOrigin(body.origin);
     const code = typeof body.code === 'string' ? body.code.trim() : '';
     if (!origin || !code) {
-      send(res, 400, { message: 'The Foundry world did not answer.' }, req);
+      trace('read-rejected', { kind, reason: 'bad-address', origin: origin || 'invalid', codeLength: code.length });
+      send(res, 400, { message: 'The Foundry world did not answer.', debug: 'bad-address' }, req);
       return;
     }
     const session = sessionFromCode(code, origin);
     if (!session) {
-      send(res, 401, { message: 'Connection code rejected.' }, req);
+      trace('read-rejected', { kind, reason: 'no-session', origin, codeLength: code.length, sessions: sessions.size });
+      send(res, 401, { message: 'Connection code rejected.', debug: 'no-session' }, req);
       return;
     }
     let actorId;
@@ -346,12 +375,15 @@ export function createFoundryRelay({ allowOrigins = [] } = {}) {
       }
     }
     try {
+      trace('read', { kind, origin, worldId: session.worldId });
       const result = await ask(session, kind, actorId);
+      trace('read-ok', { kind, worldId: session.worldId });
       send(res, 200, result, req);
     } catch (error) {
+      trace('read-rejected', { kind, worldId: session.worldId, reason: error.message || 'timeout', status: error.status || 502 });
       const status = error.status === 401 || error.status === 403 ? error.status : 502;
       const message = status === 401 || status === 403 ? 'Connection code rejected.' : 'The Foundry world did not answer.';
-      send(res, status, { message }, req);
+      send(res, status, { message, debug: error.message || 'timeout' }, req);
     }
   }
 

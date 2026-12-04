@@ -127,6 +127,20 @@ describe('foundry relay', () => {
     }
   });
 
+  it('logs a missing session without the connection code', async () => {
+    const lines = [];
+    const { server, base } = await listen(createFoundryRelay({ log: (line) => lines.push(line) }));
+    try {
+      const missing = await post(base, '/foundry-relay/v1/characters', { code: CODE, origin: 'foundry.unwhelm.net' });
+      assert.equal(missing.status, 401);
+      assert.equal(missing.json.debug, 'no-session');
+      assert.equal(lines.some((line) => line.includes('read-rejected') && line.includes('no-session') && line.includes('https://foundry.unwhelm.net')), true);
+      assert.equal(lines.some((line) => line.includes(CODE)), false);
+    } finally {
+      server.close();
+    }
+  });
+
   it('treats a bare public host as its https origin', async () => {
     const { server, base } = await listen(createFoundryRelay());
     try {

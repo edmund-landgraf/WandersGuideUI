@@ -15,7 +15,10 @@ const allowOrigins = (process.env.FOUNDRY_RELAY_ORIGINS || 'http://localhost:519
   .map((item) => item.trim())
   .filter(Boolean);
 
-const relay = createFoundryRelay({ allowOrigins });
+const relay = createFoundryRelay({
+  allowOrigins,
+  log: (line) => console.error(line),
+});
 const server = createServer((req, res) => {
   relay.handle(req, res).catch((error) => {
     if (!res.headersSent) {
