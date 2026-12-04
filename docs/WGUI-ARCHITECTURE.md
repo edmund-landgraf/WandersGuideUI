@@ -158,6 +158,7 @@ The following is the logical model inferred from source files and exposed contra
 | content_update | Numeric id | Proposed content update, status and reference; not the content itself |
 | syndicated_nodes | UUID | Owner, content_kind, folder/entry kind, parent_id, name, draft, published, public_token, snapshot, published_at |
 | syndicated_public | Public token lookup | Published view/snapshot; no private draft |
+| syndicated_public_folder_entries | Public folder directory (/shops/folder/{id}) | Published entries only, with parent id and folder name; see supabase/syndicated-public-folder.sql |
 | Copy permissions / receipts | Campaign, caller and operation identifiers | Opt-in and atomic retry; independent of player-editable metadata |
 | Foundry archive canonical records | World/export identity and encounter mapping | Durable receipts, transcript and metadata mirror, service-only writes |
 | Public storage | Bucket and object path | Portrait/background bytes; URL referenced by records |
