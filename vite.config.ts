@@ -209,6 +209,11 @@ export default defineConfig(({ mode }) => ({
       '/rest': { target: 'http://[::1]:8000', changeOrigin: true },
       '/storage': { target: 'http://[::1]:8000', changeOrigin: true },
       '/functions': { target: 'http://[::1]:8000', changeOrigin: true },
+      // Optional: queue shop pushes through local AMBA when VITE_AMBA_ORIGIN=http://localhost:5190 and the API listens on 3101.
+      '/api/foundry/shop-pushes': {
+        target: process.env.VITE_AMBA_DEV_API ?? 'http://127.0.0.1:3101',
+        changeOrigin: true,
+      },
       '/realtime': { target: 'http://[::1]:8000', changeOrigin: true, ws: true },
       '/local-pf': {
         target: 'http://127.0.0.1:3333',
