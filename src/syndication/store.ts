@@ -87,6 +87,7 @@ export async function moveNode<T>(node: SyndicatedNode<T>, parentId: string | nu
 }
 
 async function writePublishState<T>(next: SyndicatedNode<T>) {
+  // Updates only this node id. Child shops are not selected or written.
   const { data, error } = await supabase
     .from(TABLE)
     .update({

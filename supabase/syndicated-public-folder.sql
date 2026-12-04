@@ -4,9 +4,11 @@
 --   * grants select on that view to anon, authenticated
 -- It does NOT alter public.syndicated_nodes, its RLS policy, public.syndicated_public, or any row.
 --
--- The view lists published entries only (published = true, public_token and snapshot present),
--- with their parent folder id and folder name, so /shops/folder/{id} can show a folder's published
--- shops to anyone. Folder rows are never returned on their own, and unpublished entries never appear.
+-- The view lists published entries only (published = true, public_token and snapshot present)
+-- whose parent folder is itself published (f.published = true), with their parent folder id
+-- and folder name, so /shops/folder/{id} can show a folder's published shops after the owner
+-- publishes that folder. Folder rows are never returned on their own. Unpublished entries,
+-- and published entries in an unpublished folder, never appear.
 -- The columns are a subset of what syndicated_public already exposes for the same rows, plus
 -- parent_id and the parent folder's name.
 
@@ -28,6 +30,7 @@ create or replace view public.syndicated_public_folder_entries as
   where e.kind = 'entry'
     and e.published = true
     and e.public_token is not null
-    and e.snapshot is not null;
+    and e.snapshot is not null
+    and f.published = true;
 
 grant select on public.syndicated_public_folder_entries to anon, authenticated;

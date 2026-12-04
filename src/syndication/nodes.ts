@@ -45,7 +45,19 @@ export function assertParent<T>(
   }
 }
 
+/** Placeholder snapshot for a published folder. Folders have no draft to copy. */
+export const FOLDER_PUBLISH_SNAPSHOT = { folder: true as const };
+
 export function publishNode<T>(node: SyndicatedNode<T>, now = new Date().toISOString()): SyndicatedNode<T> {
+  if (node.kind === 'folder') {
+    return {
+      ...node,
+      published: true,
+      public_token: node.public_token ?? mintPublicToken(),
+      snapshot: node.snapshot ?? (FOLDER_PUBLISH_SNAPSHOT as T),
+      published_at: now,
+    };
+  }
   if (node.kind !== 'entry' || node.draft == null) throw new Error('Nothing to publish.');
   return {
     ...node,

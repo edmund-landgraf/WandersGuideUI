@@ -1,7 +1,11 @@
 import { publicPath, type SyndicatedNode } from '../../syndication/nodes';
 import { SHOP_PUBLIC_PREFIX, type ShopDraft, type ShopPageStyle, type ShopStockRow } from './shops-syndicate';
 
-/** One published shop as the anonymous folder view returns it (supabase/syndicated-nodes.sql). */
+export function shopFolderPath(id: string) {
+  return `/shops/folder/${encodeURIComponent(id)}`;
+}
+
+/** One published shop as the anonymous folder view returns it (supabase/syndicated-public-folder.sql). */
 export type PublicFolderEntry = {
   id: string;
   name: string;
@@ -30,6 +34,35 @@ export type FolderDirectory = {
 
 function byName(left: { name: string }, right: { name: string }) {
   return left.name.localeCompare(right.name);
+}
+
+/** Mirrors syndicated_public_folder_entries: published shops in a published folder only. */
+export function publicFolderViewRows(
+  folder: Pick<SyndicatedNode<ShopDraft>, 'id' | 'kind' | 'name' | 'published' | 'content_kind'>,
+  rows: Array<SyndicatedNode<ShopDraft>>,
+): PublicFolderEntry[] {
+  if (folder.kind !== 'folder' || !folder.published) return [];
+  return rows.flatMap((row) => {
+    if (
+      row.kind !== 'entry'
+      || row.parent_id !== folder.id
+      || row.content_kind !== folder.content_kind
+      || !row.published
+      || !row.public_token
+      || !row.snapshot
+    ) {
+      return [];
+    }
+    return [{
+      id: row.id,
+      name: row.name,
+      public_token: row.public_token,
+      snapshot: row.snapshot,
+      published_at: row.published_at,
+      parent_id: folder.id,
+      folder_name: folder.name,
+    }];
+  });
 }
 
 /** Owner view: every shop in the folder (published or not), linked to the owner draft view. */

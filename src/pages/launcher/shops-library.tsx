@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { SyndicatedNode } from '../../syndication/nodes';
 import { deleteOwned, insertNode, listOwned, moveNode, patchOwnedDraft, publishOwned, unpublishOwned, updateOwned, updateOwnedSnapshot } from '../../syndication/store';
 import { LauncherHeader } from './launcher-header';
+import { shopFolderPath } from './shops-folder';
 import { SHOP_CONTENT_KIND, shopPublicUrl, shopTraceStart, type ShopDraft, type ShopPageStyle } from './shops-syndicate';
 
 type ShopNode = SyndicatedNode<ShopDraft>;
@@ -58,7 +59,7 @@ export function ShopsLibrary() {
               <div>
                 <h1 className='font-heading text-4xl text-foreground'>Saved shops</h1>
                 <p className='mt-3 max-w-xl text-sm leading-6 text-muted-foreground'>
-                  Publish a shop to share a snapshot. Update replaces that snapshot and keeps the same link.
+                  Publish a shop to share a snapshot. Update replaces that snapshot and keeps the same link. Publish a folder to share its /shops/folder/ page; unpublish turns that page off. Shops inside are published separately.
                 </p>
               </div>
               <a className='text-sm text-muted-foreground underline' href='/shops'>
@@ -125,6 +126,12 @@ export function ShopsLibrary() {
                   await updateOwned(folder, { name });
                   setRenamingId(null);
                 }, 'Folder renamed.');
+              }}
+              onPublishFolder={(folder) => {
+                void run(() => publishOwned(folder), 'Published.');
+              }}
+              onUnpublishFolder={(folder) => {
+                void run(() => unpublishOwned(folder), 'Unpublished. The public link is off.');
               }}
               onDeleteFolder={(folder) => {
                 const inside = shops.filter((shop) => shop.parent_id === folder.id);
@@ -301,6 +308,8 @@ function FolderTree({
   onStartRename,
   onCancelRename,
   onCommitRename,
+  onPublishFolder,
+  onUnpublishFolder,
   onDeleteFolder,
   onStartRenameShop,
   onCommitRenameShop,
@@ -319,6 +328,8 @@ function FolderTree({
   onStartRename: (folder: ShopNode) => void;
   onCancelRename: () => void;
   onCommitRename: (folder: ShopNode) => void;
+  onPublishFolder: (folder: ShopNode) => void;
+  onUnpublishFolder: (folder: ShopNode) => void;
   onDeleteFolder: (folder: ShopNode) => void;
   onStartRenameShop: (shop: ShopNode) => void;
   onCommitRenameShop: (shop: ShopNode) => void;
@@ -413,7 +424,12 @@ function FolderTree({
                   </>
                 ) : branch.node ? (
                   <>
-                    <a className='text-xs underline' href={`/shops/folder/${encodeURIComponent(branch.node.id)}`} target='_blank' rel='noreferrer'>View</a>
+                    <a className='text-xs underline' href={shopFolderPath(branch.node.id)} target='_blank' rel='noreferrer' title={branch.node.published ? 'Published link' : 'Preview'}>View</a>
+                    {branch.node.published ? (
+                      <button className='text-xs underline' type='button' disabled={busy} onClick={() => onUnpublishFolder(branch.node!)}>Unpublish</button>
+                    ) : (
+                      <button className='text-xs underline' type='button' disabled={busy} onClick={() => onPublishFolder(branch.node!)}>Publish</button>
+                    )}
                     <button className='text-xs underline' type='button' disabled={busy} onClick={() => onStartRename(branch.node!)}>Rename</button>
                     <button className='text-xs underline' type='button' disabled={busy} onClick={() => onDeleteFolder(branch.node!)}>Delete</button>
                   </>

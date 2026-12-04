@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SyndicatedNode } from '../../syndication/nodes';
-import { folderUsesHomebrew, levelSpan, ownerFolderDirectory, publicFolderDirectory, type PublicFolderEntry } from './shops-folder';
+import { folderUsesHomebrew, levelSpan, ownerFolderDirectory, publicFolderDirectory, publicFolderViewRows, shopFolderPath, type PublicFolderEntry } from './shops-folder';
 import type { ShopDraft, ShopStockRow } from './shops-syndicate';
 
 function stock(...levels: number[]): ShopStockRow[] {
@@ -95,5 +95,33 @@ describe('folder helpers', () => {
     expect(folderUsesHomebrew([{ style: 'homebrew-v3' }, { style: undefined }])).toBe(true);
     expect(folderUsesHomebrew([{ style: 'homebrew-v3' }, { style: undefined }, { style: 'default' }])).toBe(false);
     expect(folderUsesHomebrew([])).toBe(false);
+  });
+});
+
+describe('public folder view rows', () => {
+  it('is empty when the folder is unpublished, even if every child shop is published', () => {
+    const entries = publicFolderViewRows(folder, rows);
+    expect(folder.published).toBe(false);
+    expect(entries).toEqual([]);
+    expect(publicFolderDirectory(entries)).toBeNull();
+  });
+
+  it('lists published children and hides drafts when the folder is published', () => {
+    const publishedFolder = { ...folder, published: true };
+    const directory = publicFolderDirectory(publicFolderViewRows(publishedFolder, rows));
+    expect(directory?.audience).toBe('public');
+    expect(directory?.name).toBe('Kerse');
+    expect(directory?.shops.map((shop) => shop.name)).toEqual(['A Shop', 'B Shop']);
+    expect(directory?.shops.some((shop) => shop.name === 'Unpublished')).toBe(false);
+    expect(directory?.shops.some((shop) => shop.name === 'Elsewhere')).toBe(false);
+  });
+
+  it('still shows every shop, including drafts, to the owner if the folder is unpublished', () => {
+    expect(folder.published).toBe(false);
+    expect(ownerFolderDirectory(rows, 'kerse')?.shops.map((shop) => shop.name)).toEqual(['A Shop', 'B Shop', 'Unpublished']);
+  });
+
+  it('uses /shops/folder/{id} as the folder page path', () => {
+    expect(shopFolderPath('eb32c84a-597b-425c-ab8e-eae9ae90dfd1')).toBe('/shops/folder/eb32c84a-597b-425c-ab8e-eae9ae90dfd1');
   });
 });
