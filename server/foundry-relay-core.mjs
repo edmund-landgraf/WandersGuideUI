@@ -29,9 +29,14 @@ export function createFoundryRelay({ allowOrigins = [] } = {}) {
 
   function worldOrigin(value) {
     if (typeof value !== 'string' || value.length > 200) return null;
+    const text = value.trim();
+    const hasScheme = /^https?:\/\//i.test(text);
+    const candidate = hasScheme
+      ? text
+      : `${/^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(text) ? 'http' : 'https'}://${text}`;
     let url;
     try {
-      url = new URL(value);
+      url = new URL(candidate);
     } catch {
       return null;
     }
