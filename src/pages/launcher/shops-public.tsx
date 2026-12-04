@@ -12,6 +12,7 @@ import { listOwned, readPublic, readPublicFolder } from '../../syndication/store
 import { folderUsesHomebrew, levelSpan, ownerFolderDirectory, publicFolderDirectory, type FolderDirectory } from './shops-folder';
 import { LauncherHeader } from './launcher-header';
 import { asContentType, loadShopFoundryLookup, shopStockFoundryManifest, type ShopFoundryLookup } from './shops-export';
+import { formatShopPushResult, pushShopManifestToFoundry } from './shops-foundry-push';
 import { cartFoundryTitle, cartLineKey, cartTotalGp, itemCopper, lineGold, readShopCart, writeShopCart, type ShopCartLine } from './shops-cart';
 import { formatCopperOffer, formulaCopper, priceAsGp, shelfFromLabels, SHOP_SHELVES } from './shops-generate';
 import { SHOP_CONTENT_KIND, shopTraceStart, type ShopDraft, type ShopStockRow } from './shops-syndicate';
@@ -581,6 +582,9 @@ export function ShopDocument({
     lookup: ShopFoundryLookup | null;
   } | null>(null);
   const [foundryCopied, setFoundryCopied] = useState(false);
+  const [foundryPushing, setFoundryPushing] = useState(false);
+  const [foundryPushNote, setFoundryPushNote] = useState('');
+  const foundryPushAfterOpen = useRef(false);
   const foundryScriptRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!linked.some((row) => !row.shelf && (row.group === 'AON' || row.group === 'FOUNDRY'))) return;
@@ -644,12 +648,14 @@ export function ShopDocument({
     <StockTable stock={rows} homebrew={homebrew} inGp={inGp} shopId={cartKey} cart={cart} onAdd={addRow} onRemove={removeKey} />
   );
   const strip = <ShopCartStrip homebrew={homebrew} cart={cart} onRemove={removeKey} onClear={() => saveCart([])} />;
-  const openFoundry = async () => {
+  const openFoundry = async (push = false) => {
     setFoundryCopied(false);
+    setFoundryPushNote('');
     setFoundryNote('');
     setFoundryCustomOnUnmatched(false);
     const lookup = await loadShopFoundryLookup();
     const title = cart.length > 0 ? cartFoundryTitle(cart, folder?.name) : name;
+    foundryPushAfterOpen.current = push;
     setFoundryDraft({
       title,
       stock: cart.map((line) => ({ id: line.id, name: line.name, quantity: line.qty })),
@@ -657,9 +663,28 @@ export function ShopDocument({
       lookup,
     });
   };
-  const foundryScript = foundryDraft
-    ? JSON.stringify(shopStockFoundryManifest(foundryDraft.title, foundryDraft.stock, foundryDraft.when, foundryDraft.lookup, foundryNote, { customOnUnmatched: foundryCustomOnUnmatched }), null, 2)
+  const foundryManifest = foundryDraft
+    ? shopStockFoundryManifest(foundryDraft.title, foundryDraft.stock, foundryDraft.when, foundryDraft.lookup, foundryNote, { customOnUnmatched: foundryCustomOnUnmatched })
     : null;
+  const foundryScript = foundryManifest ? JSON.stringify(foundryManifest, null, 2) : null;
+  const pushFoundry = async () => {
+    if (!foundryManifest) return;
+    setFoundryPushing(true);
+    setFoundryPushNote('');
+    try {
+      const status = await pushShopManifestToFoundry(foundryManifest);
+      setFoundryPushNote(formatShopPushResult(status));
+    } catch (cause) {
+      setFoundryPushNote(cause instanceof Error ? cause.message : 'Could not push to Foundry.');
+    } finally {
+      setFoundryPushing(false);
+    }
+  };
+  useEffect(() => {
+    if (!foundryDraft || !foundryPushAfterOpen.current) return;
+    foundryPushAfterOpen.current = false;
+    void pushFoundry();
+  }, [foundryDraft]);
   const toggles = (
     <div className='flex flex-wrap items-center justify-end gap-4'>
       <StockTitleSearch value={query} onChange={setQuery} homebrew={homebrew} />
@@ -675,8 +700,11 @@ export function ShopDocument({
           setInGp(value);
         }}
       />
-      <button className='underline underline-offset-2' type='button' onClick={openFoundry}>
+      <button className='underline underline-offset-2' type='button' onClick={() => void openFoundry()}>
         Export to Foundry
+      </button>
+      <button className='underline underline-offset-2' type='button' onClick={() => void openFoundry(true)}>
+        Push to Foundry
       </button>
     </div>
   );
@@ -717,18 +745,29 @@ export function ShopDocument({
           readOnly
           value={foundryScript}
         />
-        <button
-          className='self-start rounded-lg bg-stone-100 px-4 py-2 text-sm text-stone-900'
-          type='button'
-          onClick={() => {
-            void navigator.clipboard.writeText(foundryScript).then(() => setFoundryCopied(true)).catch(() => {
-              foundryScriptRef.current?.focus();
-              foundryScriptRef.current?.select();
-            });
-          }}
-        >
-          {foundryCopied ? 'Copied' : 'Copy'}
-        </button>
+        <div className='flex flex-wrap items-center gap-3'>
+          <button
+            className='self-start rounded-lg bg-stone-100 px-4 py-2 text-sm text-stone-900'
+            type='button'
+            onClick={() => {
+              void navigator.clipboard.writeText(foundryScript).then(() => setFoundryCopied(true)).catch(() => {
+                foundryScriptRef.current?.focus();
+                foundryScriptRef.current?.select();
+              });
+            }}
+          >
+            {foundryCopied ? 'Copied' : 'Copy'}
+          </button>
+          <button
+            className='self-start rounded-lg bg-amber-200 px-4 py-2 text-sm text-stone-900 disabled:opacity-50'
+            type='button'
+            disabled={foundryPushing}
+            onClick={() => void pushFoundry()}
+          >
+            {foundryPushing ? 'Pushing…' : 'Push to Foundry'}
+          </button>
+        </div>
+        {foundryPushNote && <p className='text-sm text-stone-300'>{foundryPushNote}</p>}
       </div>
     </div>
   );

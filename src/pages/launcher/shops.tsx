@@ -34,6 +34,7 @@ import {
 import { fetchPf2eEquipmentText, fetchPf2eShopCatalog, isPf2eShopItem, mergeShopCatalog, pf2eTraits, shopAonHref, shopAonIndex } from './shops-pf2e';
 import { ShopPopout } from './shop-popout';
 import { collectShopCards, shopExportHtml, shopFoundryManifest } from './shops-export';
+import { formatShopPushResult, pushShopManifestToFoundry } from './shops-foundry-push';
 import { ShopsLibrary } from './shops-library';
 import { readGroupingsPreference, ShopDocument, ShopFolderDirectory, ShopProse, ShopsPublic, writeGroupingsPreference } from './shops-public';
 import { SHOP_CONTENT_KIND, shopDraft, shopPublicUrl, shopTrace, shopTraceStart, stockCatalogId, stockSource, type ShopDraft, type ShopPageStyle } from './shops-syndicate';
@@ -475,6 +476,9 @@ function ShopsPage() {
   const [foundryCustomOnUnmatched, setFoundryCustomOnUnmatched] = useState(false);
   const [foundryDraft, setFoundryDraft] = useState<{ title: string; stock: ShopStockItem[]; when: Date } | null>(null);
   const [foundryCopied, setFoundryCopied] = useState(false);
+  const [foundryPushing, setFoundryPushing] = useState(false);
+  const [foundryPushNote, setFoundryPushNote] = useState('');
+  const foundryPushAfterOpen = useRef(false);
   const foundryScriptRef = useRef<HTMLTextAreaElement>(null);
   const [stockCount, setStockCount] = useState(STOCK_COUNT);
   const [markup, setMarkup] = useState(0);
@@ -596,6 +600,29 @@ function ShopsPage() {
     }
     return { wanderersGuide, pf2e, foundry };
   }, [enabledBooks, items]);
+
+  const foundryManifest = foundryDraft
+    ? shopFoundryManifest(foundryDraft.title, foundryDraft.stock, foundryDraft.when, undefined, foundryNote, { customOnUnmatched: foundryCustomOnUnmatched })
+    : null;
+  const foundryScript = foundryManifest ? JSON.stringify(foundryManifest, null, 2) : null;
+  const pushFoundry = async () => {
+    if (!foundryManifest) return;
+    setFoundryPushing(true);
+    setFoundryPushNote('');
+    try {
+      const status = await pushShopManifestToFoundry(foundryManifest);
+      setFoundryPushNote(formatShopPushResult(status));
+    } catch (cause) {
+      setFoundryPushNote(cause instanceof Error ? cause.message : 'Could not push to Foundry.');
+    } finally {
+      setFoundryPushing(false);
+    }
+  };
+  useEffect(() => {
+    if (!foundryDraft || !foundryPushAfterOpen.current) return;
+    foundryPushAfterOpen.current = false;
+    void pushFoundry();
+  }, [foundryDraft]);
 
   useEffect(() => {
     const id = new URLSearchParams(location.search).get('id');
@@ -989,12 +1016,33 @@ function ShopsPage() {
                   const settlementLabel = SETTLEMENT_LEVELS.find((row) => row.id === settlement)?.label ?? settlement;
                   const title = shopName.trim() || `${presetLabel} — ${settlementLabel}`;
                   setFoundryCopied(false);
+                  setFoundryPushNote('');
                   setFoundryNote('');
                   setFoundryCustomOnUnmatched(false);
+                  foundryPushAfterOpen.current = false;
                   setFoundryDraft({ title, stock, when: new Date() });
                 }}
               >
                 Export to Foundry
+              </button>
+              <button
+                className='rounded-lg bg-card px-4 py-2 text-sm text-foreground ring-1 ring-white/15 disabled:opacity-50'
+                type='button'
+                disabled={!stock || stock.length === 0}
+                onClick={() => {
+                  if (!stock || stock.length === 0) return;
+                  const presetLabel = SHOP_PRESETS.find((row) => row.id === preset)?.label ?? 'Shop';
+                  const settlementLabel = SETTLEMENT_LEVELS.find((row) => row.id === settlement)?.label ?? settlement;
+                  const title = shopName.trim() || `${presetLabel} — ${settlementLabel}`;
+                  setFoundryCopied(false);
+                  setFoundryPushNote('');
+                  setFoundryNote('');
+                  setFoundryCustomOnUnmatched(false);
+                  foundryPushAfterOpen.current = true;
+                  setFoundryDraft({ title, stock, when: new Date() });
+                }}
+              >
+                Push to Foundry
               </button>
               {exportNote && <p className='w-full text-sm text-muted-foreground'>{exportNote}</p>}
               {stock && stock.length > 0 && (
@@ -1325,9 +1373,7 @@ function ShopsPage() {
           onClose={() => setPicking(false)}
         />
       )}
-      {foundryDraft !== null && (() => {
-        const foundryScript = JSON.stringify(shopFoundryManifest(foundryDraft.title, foundryDraft.stock, foundryDraft.when, undefined, foundryNote, { customOnUnmatched: foundryCustomOnUnmatched }), null, 2);
-        return (
+      {foundryDraft !== null && foundryScript !== null && (
         <div className='fixed inset-0 z-40 flex items-center justify-center bg-background/80 p-6'>
           <div className='flex max-h-full w-full max-w-2xl flex-col gap-3 rounded-lg bg-card p-4 ring-1 ring-white/15'>
             <div className='flex items-center justify-between gap-3'>
@@ -1364,22 +1410,32 @@ function ShopsPage() {
               readOnly
               value={foundryScript}
             />
-            <button
-              className='self-start rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground'
-              type='button'
-              onClick={() => {
-                void navigator.clipboard.writeText(foundryScript).then(() => setFoundryCopied(true)).catch(() => {
-                  foundryScriptRef.current?.focus();
-                  foundryScriptRef.current?.select();
-                });
-              }}
-            >
-              {foundryCopied ? 'Copied' : 'Copy'}
-            </button>
+            <div className='flex flex-wrap items-center gap-3'>
+              <button
+                className='self-start rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground'
+                type='button'
+                onClick={() => {
+                  void navigator.clipboard.writeText(foundryScript).then(() => setFoundryCopied(true)).catch(() => {
+                    foundryScriptRef.current?.focus();
+                    foundryScriptRef.current?.select();
+                  });
+                }}
+              >
+                {foundryCopied ? 'Copied' : 'Copy'}
+              </button>
+              <button
+                className='self-start rounded-lg bg-card px-4 py-2 text-sm text-foreground ring-1 ring-white/15 disabled:opacity-50'
+                type='button'
+                disabled={foundryPushing}
+                onClick={() => void pushFoundry()}
+              >
+                {foundryPushing ? 'Pushing…' : 'Push to Foundry'}
+              </button>
+            </div>
+            {foundryPushNote && <p className='text-sm text-muted-foreground'>{foundryPushNote}</p>}
           </div>
         </div>
-        );
-      })()}
+      )}
       {descriptionFull && (
         <div className='fixed inset-0 z-40 flex flex-col bg-background/95 p-6'>
           <div className='mx-auto flex w-full max-w-4xl flex-1 flex-col gap-3'>
