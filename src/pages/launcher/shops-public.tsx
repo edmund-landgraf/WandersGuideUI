@@ -1045,7 +1045,7 @@ export function ShopFolderDirectory({ id }: { id: string }) {
   const searching = Boolean(query.trim());
   const groupedHits = searching
     ? page.shops
-        .map((shop) => ({ shop, rows: filterStockByTitle(shop.draft?.stock ?? [], query) }))
+        .map((shop) => ({ shop, rows: filterStockByTitle(shop.stock, query) }))
         .filter((group) => group.rows.length > 0)
     : [];
   const rows = page.shops.map((shop) => ({
@@ -1064,7 +1064,7 @@ export function ShopFolderDirectory({ id }: { id: string }) {
         {groupedHits.map((group) => (
           <div key={group.shop.id}>
             <p className={homebrew ? 'brew-note' : 'px-4 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground'}>
-              <a className='underline underline-offset-2' href={`/shops/view/${encodeURIComponent(group.shop.id)}`}>
+              <a className='underline underline-offset-2' href={group.shop.href}>
                 {group.shop.name}
               </a>
             </p>
