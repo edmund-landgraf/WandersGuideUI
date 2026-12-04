@@ -391,6 +391,35 @@ function sourceLabel(row: ShopStockRow) {
   return 'WG';
 }
 
+function filterStockByTitle<T extends { name: string }>(rows: T[], query: string): T[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return rows;
+  return rows.filter((row) => row.name.toLowerCase().includes(needle));
+}
+
+function StockTitleSearch({
+  value,
+  onChange,
+  homebrew = false,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  homebrew?: boolean;
+}) {
+  return (
+    <input
+      type='search'
+      value={value}
+      placeholder='Search items'
+      aria-label='Search items'
+      onChange={(event) => onChange(event.target.value)}
+      className={homebrew
+        ? 'w-56 rounded border border-[#6b3a1f]/40 bg-transparent px-2 py-1 font-serif text-sm'
+        : 'w-56 rounded-lg bg-white/5 px-3 py-1.5 text-sm text-foreground ring-1 ring-white/20'}
+    />
+  );
+}
+
 function groupedStock(stock: ShopStockRow[]) {
   const buckets = new Map<string, ShopStockRow[]>();
   for (const row of stock) {
@@ -540,6 +569,7 @@ export function ShopDocument({
       cancelled = true;
     };
   }, [linked]);
+  const [query, setQuery] = useState('');
   const [useGroupings, setUseGroupings] = useState(readGroupingsPreference);
   const [inGp, setInGp] = useState(() => readFlag(IN_GP_SESSION_KEY, false));
   const [foundryNote, setFoundryNote] = useState('');
@@ -581,7 +611,8 @@ export function ShopDocument({
       cancelled = true;
     };
   }, [linked]);
-  const sections = useGroupings ? groupedStock(linked) : null;
+  const visible = filterStockByTitle(linked, query);
+  const sections = useGroupings ? groupedStock(visible) : null;
   const saveCart = (next: ShopCartLine[]) => {
     writeShopCart(next);
     setCart(next);
@@ -631,6 +662,7 @@ export function ShopDocument({
     : null;
   const toggles = (
     <div className='flex flex-wrap items-center justify-end gap-4'>
+      <StockTitleSearch value={query} onChange={setQuery} homebrew={homebrew} />
       <ShopViewToggles
         useGroupings={useGroupings}
         inGp={inGp}
@@ -725,7 +757,9 @@ export function ShopDocument({
                 {toggles}
               </div>
               {strip}
-              {sections ? sections.map((section) => (
+              {query.trim() && visible.length === 0 ? (
+                <p className='brew-note'>No items match</p>
+              ) : sections ? sections.map((section) => (
                 <details className='border-t border-[#6b3a1f]/30' key={section.group}>
                   <summary className='cursor-pointer py-2 font-serif text-sm uppercase tracking-wide text-[#6b1d14]'>
                     {groupLabel(section.group)} ({section.rows.length})
@@ -733,7 +767,7 @@ export function ShopDocument({
                   {table(section.rows)}
                 </details>
               )) : (
-                table(linked)
+                table(visible)
               )}
             </article>
           </div>
@@ -763,7 +797,9 @@ export function ShopDocument({
             </div>
             {description ? <ShopDescription text={description} homebrew={false} /> : null}
             {strip}
-            {sections ? (
+            {query.trim() && visible.length === 0 ? (
+              <p className='text-sm text-muted-foreground'>No items match</p>
+            ) : sections ? (
               <div className='overflow-hidden rounded-xl bg-white/5 ring-1 ring-white/20'>
                 {sections.map((section) => (
                   <details className='group border-t border-white/10 first:border-t-0' key={section.group}>
@@ -778,7 +814,7 @@ export function ShopDocument({
               </div>
             ) : (
               <div className='overflow-hidden rounded-xl bg-white/5 ring-1 ring-white/20'>
-                {table(linked)}
+                {table(visible)}
               </div>
             )}
           </div>
@@ -975,6 +1011,7 @@ function CartButtons({
 export function ShopFolderDirectory({ id }: { id: string }) {
   const [page, setPage] = useState<FolderDirectory | null | undefined>(undefined);
   const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
   useEffect(() => {
     let cancelled = false;
     const done = shopTraceStart('folder directory');
@@ -1005,6 +1042,12 @@ export function ShopFolderDirectory({ id }: { id: string }) {
   if (page === undefined) return <p className='p-8 text-sm text-muted-foreground'>Loading folder…</p>;
   if (page === null) return <p className='p-8 text-sm text-muted-foreground'>This folder is not available.</p>;
   const homebrew = folderUsesHomebrew(page.shops);
+  const searching = Boolean(query.trim());
+  const groupedHits = searching
+    ? page.shops
+        .map((shop) => ({ shop, rows: filterStockByTitle(shop.draft?.stock ?? [], query) }))
+        .filter((group) => group.rows.length > 0)
+    : [];
   const rows = page.shops.map((shop) => ({
     id: shop.id,
     name: shop.name,
@@ -1012,7 +1055,42 @@ export function ShopFolderDirectory({ id }: { id: string }) {
     items: shop.stock.length,
     levels: levelSpan(shop.stock),
   }));
-  const table = (
+  const cell = homebrew ? undefined : 'px-4 py-3';
+  const table = searching ? (
+    groupedHits.length === 0 ? (
+      <p className={homebrew ? 'brew-note' : 'px-4 py-3 text-sm text-muted-foreground'}>No items match</p>
+    ) : (
+      <div>
+        {groupedHits.map((group) => (
+          <div key={group.shop.id}>
+            <p className={homebrew ? 'brew-note' : 'px-4 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground'}>
+              <a className='underline underline-offset-2' href={`/shops/view/${encodeURIComponent(group.shop.id)}`}>
+                {group.shop.name}
+              </a>
+            </p>
+            <table className={homebrew ? undefined : 'w-full text-left text-sm'}>
+              <thead className={homebrew ? undefined : 'text-muted-foreground'}>
+                <tr>
+                  <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Name</th>
+                  <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Level</th>
+                  <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Price</th>
+                </tr>
+              </thead>
+              <tbody>
+                {group.rows.map((row) => (
+                  <tr className={homebrew ? undefined : 'border-t border-white/10'} key={`${group.shop.id}:${row.id}:${row.name}`}>
+                    <td className={cell}>{row.name}</td>
+                    <td className={cell}>{row.level}</td>
+                    <td className={cell}>{row.price}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      </div>
+    )
+  ) : (
     <table className={homebrew ? undefined : 'w-full text-left text-sm'}>
       <thead className={homebrew ? undefined : 'text-muted-foreground'}>
         <tr>
@@ -1041,6 +1119,7 @@ export function ShopFolderDirectory({ id }: { id: string }) {
     </table>
   );
   const note = `${rows.length} shop${rows.length === 1 ? '' : 's'}. This page follows the folder.`;
+  const searchBox = <StockTitleSearch value={query} onChange={setQuery} homebrew={homebrew} />;
 
   if (homebrew) {
     return (
@@ -1057,6 +1136,7 @@ export function ShopFolderDirectory({ id }: { id: string }) {
                 <hr className='brew-rule-thin' />
               </header>
               <p className='brew-note'>{note}</p>
+              <div className='mb-4 flex justify-end'>{searchBox}</div>
               <div className='brew-dir'>{table}</div>
             </article>
           </div>
@@ -1072,9 +1152,12 @@ export function ShopFolderDirectory({ id }: { id: string }) {
         <LauncherHeader />
         <section className='px-8 pt-10 pb-16'>
           <div className='mx-auto grid max-w-6xl gap-6'>
-            <div>
-              <h1 className='font-heading text-4xl text-foreground'>{page.name}</h1>
-              <p className='mt-3 text-sm text-muted-foreground'>{note}</p>
+            <div className='flex flex-wrap items-end justify-between gap-4'>
+              <div>
+                <h1 className='font-heading text-4xl text-foreground'>{page.name}</h1>
+                <p className='mt-3 text-sm text-muted-foreground'>{note}</p>
+              </div>
+              {searchBox}
             </div>
             <div className='overflow-hidden rounded-xl bg-white/5 ring-1 ring-white/20'>{table}</div>
           </div>
