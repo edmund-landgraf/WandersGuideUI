@@ -1,4 +1,4 @@
-# WGUI MCP tool directory (119 tools)
+| `set_character_art` | write | Sets `details.image_url` (portrait) and/or `details.background_image_url`. Prefer `portraitAttachment` / `backgroundAttachment` for remote MCP uploads (up to 2 MB each). `portraitData` / `backgroundData` are base64, but the full remote MCP JSON request is limited to 64 KiB. Storage failures return `data.storageDiagnostics`. Owner only | `characterId` (+ attachment, URL or image data) |
 
 The filename keeps the old "95" count. This file is the current catalog. The count in the heading matches `tools/list` from `createTacticsMcpServer`.
 
