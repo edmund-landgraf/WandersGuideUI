@@ -8,7 +8,8 @@ import { compileWgText } from '@pages/phase1/phase1-markdown';
 import { normalizeMarkdownTables, resolveAonHref, toStandard2eProse } from '@utils/foundry-text';
 import { ShopPopout } from './shop-popout';
 import { fetchPf2eEquipmentText, fillMissingShopAon, fillMissingShopPrices, loadShopAonIndex, loadShopPriceIndex, priceFromStatBlock } from './shops-pf2e';
-import { listOwned, readPublic } from '../../syndication/store';
+import { listOwned, readPublic, readPublicFolder } from '../../syndication/store';
+import { folderUsesHomebrew, levelSpan, ownerFolderDirectory, publicFolderDirectory, type FolderDirectory } from './shops-folder';
 import { LauncherHeader } from './launcher-header';
 import { asContentType, loadShopFoundryLookup, shopStockFoundryManifest, type ShopFoundryLookup } from './shops-export';
 import { cartFoundryTitle, cartLineKey, cartTotalGp, itemCopper, lineGold, readShopCart, writeShopCart, type ShopCartLine } from './shops-cart';
@@ -971,33 +972,25 @@ function CartButtons({
   );
 }
 
-function levelSpan(stock: ShopStockRow[]) {
-  if (stock.length === 0) return '—';
-  const levels = stock.map((row) => row.level);
-  const low = Math.min(...levels);
-  const high = Math.max(...levels);
-  return low === high ? String(low) : `${low}–${high}`;
-}
-
-function folderUsesHomebrew(shops: Array<SyndicatedNode<ShopDraft>>) {
-  const brew = shops.filter((shop) => (shop.draft?.style ?? 'default') === 'homebrew-v3').length;
-  return brew > 0 && brew >= shops.length - brew;
-}
-
 export function ShopFolderDirectory({ id }: { id: string }) {
-  const [page, setPage] = useState<{ name: string; shops: Array<SyndicatedNode<ShopDraft>> } | null | undefined>(undefined);
+  const [page, setPage] = useState<FolderDirectory | null | undefined>(undefined);
   const [error, setError] = useState('');
   useEffect(() => {
     let cancelled = false;
     const done = shopTraceStart('folder directory');
+    // The owner sees the whole folder, drafts included. Anyone else (signed out, or signed in as
+    // someone else) gets the published shops in that folder from the public view.
+    // A stale or expired session must not block the public view, so an owner-list failure counts as "not the owner".
     void listOwned(SHOP_CONTENT_KIND)
-      .then((rows) => {
-        const folder = rows.find((row) => row.id === id && row.kind === 'folder');
-        const shops = (rows as Array<SyndicatedNode<ShopDraft>>)
-          .filter((row) => row.kind === 'entry' && row.parent_id === id)
-          .sort((left, right) => left.name.localeCompare(right.name));
-        done({ id, found: Boolean(folder), shops: shops.length });
-        if (!cancelled) setPage(folder ? { name: folder.name, shops } : null);
+      .catch(() => [])
+      .then(async (rows) => {
+        const owned = ownerFolderDirectory(rows as Array<SyndicatedNode<ShopDraft>>, id);
+        if (owned) return owned;
+        return publicFolderDirectory(await readPublicFolder(SHOP_CONTENT_KIND, id));
+      })
+      .then((directory) => {
+        done({ id, found: Boolean(directory), audience: directory?.audience, shops: directory?.shops.length ?? 0 });
+        if (!cancelled) setPage(directory);
       })
       .catch((cause: unknown) => {
         console.error('[wgui shops] folder directory failed', cause);
@@ -1015,8 +1008,9 @@ export function ShopFolderDirectory({ id }: { id: string }) {
   const rows = page.shops.map((shop) => ({
     id: shop.id,
     name: shop.name,
-    items: shop.draft?.stock.length ?? 0,
-    levels: levelSpan(shop.draft?.stock ?? []),
+    href: shop.href,
+    items: shop.stock.length,
+    levels: levelSpan(shop.stock),
   }));
   const table = (
     <table className={homebrew ? undefined : 'w-full text-left text-sm'}>
@@ -1035,7 +1029,7 @@ export function ShopFolderDirectory({ id }: { id: string }) {
         ) : rows.map((row) => (
           <tr className={homebrew ? undefined : 'border-t border-white/10'} key={row.id}>
             <td className={homebrew ? undefined : 'px-4 py-3'}>
-              <a className='underline underline-offset-2' href={`/shops/view/${encodeURIComponent(row.id)}`}>
+              <a className='underline underline-offset-2' href={row.href}>
                 {row.name}
               </a>
             </td>

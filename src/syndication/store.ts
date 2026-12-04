@@ -3,6 +3,7 @@ import { assertParent, publishNode, unpublishNode, updateSnapshot, type Syndicat
 
 const TABLE = 'syndicated_nodes';
 const PUBLIC_VIEW = 'syndicated_public';
+const PUBLIC_FOLDER_VIEW = 'syndicated_public_folder_entries';
 
 type Row = SyndicatedNode<unknown>;
 
@@ -86,6 +87,7 @@ export async function moveNode<T>(node: SyndicatedNode<T>, parentId: string | nu
 }
 
 async function writePublishState<T>(next: SyndicatedNode<T>) {
+  // Updates only this node id. Child shops are not selected or written.
   const { data, error } = await supabase
     .from(TABLE)
     .update({
@@ -155,4 +157,37 @@ export async function readPublic<T>(contentKind: string, token: string) {
     snapshot: data.snapshot as T,
     published_at: (data.published_at as string | null) ?? null,
   };
+}
+
+export type PublicFolderRow<T> = {
+  id: string;
+  name: string;
+  public_token: string;
+  snapshot: T | null;
+  published_at: string | null;
+  parent_id: string;
+  folder_name: string;
+};
+
+/** Published entries in one root folder, for anyone. Unpublished entries are never in this view. */
+export async function readPublicFolder<T>(contentKind: string, folderId: string) {
+  const { data, error } = await supabase
+    .from(PUBLIC_FOLDER_VIEW)
+    .select('id, name, public_token, snapshot, published_at, parent_id, folder_name')
+    .eq('content_kind', contentKind)
+    .eq('parent_id', folderId);
+  fail(error);
+  return (data ?? []) as Array<PublicFolderRow<T>>;
+}
+
+/** Public token for a published entry id, so an old owner link can land on its public page. */
+export async function readPublicTokenById(contentKind: string, id: string) {
+  const { data, error } = await supabase
+    .from(PUBLIC_VIEW)
+    .select('public_token')
+    .eq('content_kind', contentKind)
+    .eq('id', id)
+    .maybeSingle();
+  fail(error);
+  return (data?.public_token as string | null | undefined) ?? null;
 }

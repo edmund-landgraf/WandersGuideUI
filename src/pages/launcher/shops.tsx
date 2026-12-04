@@ -36,8 +36,8 @@ import { ShopPopout } from './shop-popout';
 import { collectShopCards, shopExportHtml, shopFoundryManifest } from './shops-export';
 import { ShopsLibrary } from './shops-library';
 import { readGroupingsPreference, ShopDocument, ShopFolderDirectory, ShopProse, ShopsPublic, writeGroupingsPreference } from './shops-public';
-import { SHOP_CONTENT_KIND, shopDraft, shopTrace, shopTraceStart, stockCatalogId, stockSource, type ShopDraft, type ShopPageStyle } from './shops-syndicate';
-import { insertNode, listOwned, updateOwned } from '../../syndication/store';
+import { SHOP_CONTENT_KIND, shopDraft, shopPublicUrl, shopTrace, shopTraceStart, stockCatalogId, stockSource, type ShopDraft, type ShopPageStyle } from './shops-syndicate';
+import { insertNode, listOwned, readPublicTokenById, updateOwned } from '../../syndication/store';
 
 /** Foundry equipment rows often have no Wanderer's Guide id. Keep those ids negative so they never collide with catalog ids. */
 function foundryCatalogId(pack: string | undefined, slug: string | undefined, wgId: number | undefined) {
@@ -1515,7 +1515,16 @@ function ShopDraftView({ id }: { id: string }) {
         const found = Boolean(node && draft);
         done({ id, rows: rows.length, found });
         if (cancelled) return;
-        setPage(node && draft ? { name: node.name, draft, folder: parent ? { id: parent.id, name: parent.name } : null } : null);
+        if (node && draft) {
+          setPage({ name: node.name, draft, folder: parent ? { id: parent.id, name: parent.name } : null });
+          return;
+        }
+        // Not the owner: a published shop's old /shops/view/{id} link lands on its public page.
+        return readPublicTokenById(SHOP_CONTENT_KIND, id).then((token) => {
+          if (cancelled) return;
+          if (token) location.replace(shopPublicUrl(token));
+          else setPage(null);
+        });
       })
       .catch((cause: unknown) => {
         console.error('[wgui shops] draft view failed', cause);

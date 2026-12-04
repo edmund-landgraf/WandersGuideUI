@@ -1,5 +1,6 @@
 -- Shared syndication table. Shop rows use content_kind = 'shop'.
 -- Apply once in the Supabase SQL editor. A later Amba copy can replace this file.
+-- The public folder directory view lives in syndicated-public-folder.sql (apply it after this file).
 
 create table if not exists public.syndicated_nodes (
   id uuid primary key default gen_random_uuid(),
