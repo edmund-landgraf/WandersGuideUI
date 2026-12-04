@@ -71,10 +71,17 @@ type ActorSource = {
 
 const DROPPED_PREFIX = 'system.details.biography';
 
-export function foundryRelayUrl(): string {
+export const LOOPBACK_RELAY_URL = 'http://127.0.0.1:8787';
+
+/** A hosted page calls the relay on its own origin. Apache proxies `/foundry-relay` to the loopback process. */
+export function foundryRelayUrl(pageOrigin = globalThis.location?.origin): string {
   const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
   const configured = env?.VITE_FOUNDRY_RELAY_URL?.trim();
-  return (configured || 'http://127.0.0.1:8787').replace(/\/$/, '');
+  if (configured) return configured.replace(/\/$/, '');
+  if (pageOrigin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(pageOrigin)) {
+    return pageOrigin.replace(/\/$/, '');
+  }
+  return LOOPBACK_RELAY_URL;
 }
 
 /** `foundry.unwhelm.net` and `localhost:30000` become origins. The relay matches the origin, not the label. */

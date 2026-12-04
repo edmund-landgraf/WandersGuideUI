@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { findImportedCharacter, foundryRelayRead, generateFoundryConnectionCode, normalizeFoundryWorldAddress, partyFolders, planImportWrite, planSinglePc } from './single-pc';
+import { findImportedCharacter, foundryRelayRead, foundryRelayUrl, generateFoundryConnectionCode, normalizeFoundryWorldAddress, partyFolders, planImportWrite, planSinglePc } from './single-pc';
 
 describe('planSinglePc', () => {
   it('maps name and level and keeps the rest', () => {
@@ -54,6 +54,14 @@ describe('planSinglePc', () => {
 describe('generateFoundryConnectionCode', () => {
   it('returns sixteen decimal digits', () => {
     expect(generateFoundryConnectionCode()).toMatch(/^\d{16}$/);
+  });
+});
+
+describe('foundryRelayUrl', () => {
+  it('uses loopback for a local page and the page origin when the site is hosted', () => {
+    expect(foundryRelayUrl('http://127.0.0.1:5194')).toBe('http://127.0.0.1:8787');
+    expect(foundryRelayUrl('http://localhost:5194')).toBe('http://127.0.0.1:8787');
+    expect(foundryRelayUrl('https://wgui.wandersguide.site')).toBe('https://wgui.wandersguide.site');
   });
 });
 

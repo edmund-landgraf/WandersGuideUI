@@ -20,7 +20,14 @@ The relay listens on loopback. Foundry at `localhost:30000` and WGUI in your bro
 
 The default listen address is `127.0.0.1:8787`. A host other than `127.0.0.1` or `::1` exits unless `FOUNDRY_RELAY_ALLOW_REMOTE=1`. Browser origins that may call it are `FOUNDRY_RELAY_ORIGINS` (default `http://localhost:5194`, `http://127.0.0.1:5194`, `http://localhost:30000`, `http://127.0.0.1:30000`, and `https://foundry.unwhelm.net`). The Foundry page origin has to be on that list, because the module’s `fetch` is cross-origin. A preflight from an allowlisted origin may include `Access-Control-Allow-Private-Network: true`. Other origins get no CORS headers. The WGUI dev server uses `http://127.0.0.1:8787` unless `VITE_FOUNDRY_RELAY_URL` is set.
 
-A page loaded over HTTPS cannot be assumed to reach this HTTP loopback listener. Chromium’s private-network preflight is answered for allowlisted origins. That path was not run in a browser. An HTTP Foundry page on port 30000 calling this HTTP listener is the arrangement the contract is written for. A hosted HTTPS world needs an HTTPS relay URL on `VITE_FOUNDRY_RELAY_URL`, which is not provided here.
+A local HTTP Foundry page on port 30000 calls `http://127.0.0.1:8787`. A page on `https://wgui.wandersguide.site` calls that same origin. Apache on that host proxies `/foundry-relay` to `127.0.0.1:8787` before the catch-all proxy to the site:
+
+```apache
+ProxyPass        /foundry-relay http://127.0.0.1:8787/foundry-relay
+ProxyPassReverse /foundry-relay http://127.0.0.1:8787/foundry-relay
+```
+
+Start the process next to the site with `npm run foundry-relay` (loopback only). The Foundry module on an HTTPS world uses `https://wgui.wandersguide.site` when its relay setting is still the loopback default. `https://foundry.unwhelm.net` is already on the CORS allow-list, which that cross-origin call needs.
 
 The connection code is the shared secret. It is not printed and it is not placed in a URL. A code that does not match a connected world is `401` with `Connection code rejected.` A world that accepts the read and then fails, or that does not answer within 8 seconds, is `502` with `The Foundry world did not answer.`
 
