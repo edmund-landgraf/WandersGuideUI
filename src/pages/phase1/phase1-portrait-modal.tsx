@@ -1,5 +1,5 @@
 import type { ImageOption } from '@schemas/index';
-import { uploadImage } from '@upload/image-upload';
+import { uploadImageStrict } from '@upload/image-upload';
 import { getAllPortraitImages } from '@utils/portrait-images';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Phase1PickerModal } from './phase1-picker-modal';
@@ -77,8 +77,7 @@ export function Phase1PortraitModal({
       return URL.createObjectURL(file);
     });
     try {
-      const url = await uploadImage(file, 'portraits');
-      if (!url) throw new Error('Could not store that image.');
+      const url = await uploadImageStrict(file, 'portraits');
       onSelect(url);
       onClose();
     } catch (cause) {

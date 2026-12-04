@@ -315,9 +315,31 @@ export async function uploadImageBytes(userId: string, bytes: Uint8Array, catego
     return { ok: false as const, code: "INTERNAL_ERROR", message: "upload-public-file did not return a url." };
   }
   const url = publicStorageObjectUrl(record.url);
-  const durable = await durableImageUrl(url, storageDiagnostic(record.url, url, category));
-  if (!durable.ok) return durable;
-  return { ok: true as const, url: durable.url, type: kind.type, category };
+  // upload-public-file just stored these bytes after the PNG/JPEG/WebP check above,
+  // so do not GET the URL back: a server-side GET that fails (for example a 400 from
+  // the public storage proxy) would discard a stored upload and leave the row unsaved.
+  // Only checks that need no network stay: the URL must be http(s) and, after the
+  // rewrite, must not still point at an internal Docker storage host.
+  const stored = uploadedImageUrl(url, storageDiagnostic(record.url, url, category));
+  if (!stored.ok) return stored;
+  return { ok: true as const, url: stored.url, type: kind.type, category };
+}
+
+/** Network-free check for a URL upload-public-file returned. Caller-supplied URLs go through durableImageUrl. */
+function uploadedImageUrl(url: string, diagnostic: StorageDiagnostic): { ok: true; url: string } | ReturnType<typeof storageFailure> | { ok: false; code: "VALIDATION_ERROR"; message: string } {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return storageFailure(diagnostic, "uploaded-url-invalid", "upload-public-file returned a URL that is not valid.");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return storageFailure(diagnostic, "uploaded-url-invalid", "upload-public-file returned a URL that is not http(s).");
+  }
+  if (internalStorageHost(parsed.hostname) && isStorageObjectUrl(url)) {
+    return storageFailure(diagnostic, "storage-origin-unavailable", "Image URL is an internal storage address and has no public origin.");
+  }
+  return { ok: true, url };
 }
 
 export function isBlobUrl(value: string) {

@@ -81,7 +81,7 @@ import { hasPatreonAccess } from '@utils/patreon';
 import { getAllBackgroundImages } from '@utils/background-images';
 import { Phase1ArtworkOverlay, Phase1ArtworkPreview } from './phase1-background-modal';
 import { PHASE1_SHEET_ART_TONE_EVENT, persistSheetArtTone, readStoredSheetArtTone, type Phase1SheetArtTone } from './phase1-theme';
-import { persistPublicArtUrl, uploadImage } from '@upload/image-upload';
+import { persistPublicArtUrl, uploadImageStrict } from '@upload/image-upload';
 import { isSiteRelativeArtPath, publicArtSrc } from '@utils/public-art-url';
 import { getFileContents } from '@import/json/import-from-json';
 import exportToJSON, { downloadObjectAsJson } from '@export/export-to-json';
@@ -7238,8 +7238,7 @@ function CampaignArtControl({ campaign, onSaved, onFrame, onUploaded, onFrameErr
         setError('Image must be 3 MB or smaller.');
         return;
       }
-      const url = await uploadImage(stored, 'backgrounds');
-      if (!url) throw new Error('Could not save campaign art.');
+      const url = await uploadImageStrict(stored, 'backgrounds');
       rememberTempArt(url, stored);
       void writeTempArt(url, stored).catch(() => undefined);
       await phase1Request('create-campaign', {
@@ -7312,8 +7311,7 @@ function CampaignArtControl({ campaign, onSaved, onFrame, onUploaded, onFrameErr
         }
         if (stored.size <= 3 * 1024 * 1024) {
           try {
-            const hosted = await uploadImage(stored, 'backgrounds');
-            if (!hosted) throw new Error('Could not save campaign art.');
+            const hosted = await uploadImageStrict(stored, 'backgrounds');
             rememberTempArt(hosted, stored);
             void writeTempArt(hosted, stored).catch(() => undefined);
             await phase1Request('create-campaign', {

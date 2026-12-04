@@ -53,8 +53,10 @@ test("upload_image posts upload-public-file and the art tools store the returned
     id: 7, name: "Age of Ashes", user_id: "user-1", join_key: "secret-key",
     meta_data: { settings: { dice_3d: true } },
   };
+  const fetchedUrls: string[] = [];
   setCharacterFetch(async (input, init) => {
     const url = String(input);
+    fetchedUrls.push(url);
     if (url.startsWith("https://files.oaiusercontent.com/") || url.startsWith("https://oaisdmntprcacentral.blob.core.windows.net/")) {
       assert.equal(init?.redirect, "error");
       assert.equal(new Headers(init?.headers).has("authorization"), false);
@@ -280,24 +282,87 @@ test("upload_image posts upload-public-file and the art tools store the returned
   assert.equal(blob.isError, true);
   assert.equal((character.details as { image_url?: string }).image_url, "https://cdn.example/portraits/jpeg");
 
-  nextUploadUrl = "http://kong:8000/storage/v1/object/public/backgrounds/user-1/broken.webp";
-  const broken = await client.callTool({ name: "upload_image", arguments: { category: "backgrounds", data: WEBP.toString("base64") } });
-  assert.equal(broken.isError, true);
-  const invalidImageDiagnostics = (broken.structuredContent?.data as { storageDiagnostics?: { reason: string } })?.storageDiagnostics;
-  assert.equal(invalidImageDiagnostics?.reason, "storage-response-not-image");
+  // Issue #110: a URL upload-public-file just returned is never fetched back. These public
+  // storage URLs would answer 200 text/html, or 400 after a redirect, if they were fetched.
+  const brokenUrl = "http://kong:8000/storage/v1/object/public/backgrounds/user-1/broken.webp";
+  const brokenPublic = "https://amba.wandersguide.site/storage/v1/object/public/backgrounds/user-1/broken.webp";
+  const diagnosticUrl = "http://kong:8000/storage/v1/object/public/portraits/user-1/diagnostic.webp?token=hidden-query";
+  const diagnosticPublic = "https://amba.wandersguide.site/storage/v1/object/public/portraits/user-1/diagnostic.webp?token=hidden-query";
+  const isStorageGet = (value: string) => value.includes("/storage/v1/object/");
+  const storageGetsBefore = fetchedUrls.filter(isStorageGet).length;
 
-  // The production failure: successful upload, rewritten storage GET returns 400.
-  // Capture diagnostics, verify redaction, and prove the character write never runs.
+  nextUploadUrl = brokenUrl;
+  const freshBroken = await client.callTool({ name: "upload_image", arguments: { category: "backgrounds", data: WEBP.toString("base64") } });
+  assert.equal(freshBroken.isError, undefined);
+  assert.equal((freshBroken.structuredContent as { url: string }).url, brokenPublic);
+
+  const beforeFreshPortrait = structuredClone(character);
+  nextUploadUrl = diagnosticUrl;
+  const freshPortrait = await client.callTool({
+    name: "set_character_art", arguments: { characterId: 95, portraitData: WEBP.toString("base64") },
+  });
+  assert.equal(freshPortrait.isError, undefined);
+  assert.equal((character.details as { image_url?: string }).image_url, diagnosticPublic);
+  assert.notDeepEqual(character, beforeFreshPortrait);
+  assert.equal((character.details as { ancestry?: { name?: string } }).ancestry?.name, "Human");
+
+  nextUploadUrl = brokenUrl;
+  const freshBackground = await client.callTool({
+    name: "set_character_art", arguments: { characterId: 95, backgroundData: WEBP.toString("base64") },
+  });
+  assert.equal(freshBackground.isError, undefined);
+  assert.equal((character.details as { background_image_url?: string }).background_image_url, brokenPublic);
+
+  nextUploadUrl = brokenUrl;
+  const freshCampaign = await client.callTool({ name: "set_campaign_art", arguments: { campaignId: 7, imageData: WEBP.toString("base64") } });
+  assert.equal(freshCampaign.isError, undefined);
+  assert.equal((campaign.meta_data as { image_url?: string }).image_url, brokenPublic);
+
+  // A site-relative portraitUrl is copied into storage; the copy is also not fetched back.
+  nextUploadUrl = diagnosticUrl;
+  const freshRelative = await client.callTool({
+    name: "set_character_art", arguments: { characterId: 95, portraitUrl: "/portraits/thalanis-reed.jpg" },
+  });
+  assert.equal(freshRelative.isError, undefined);
+  assert.equal((character.details as { image_url?: string }).image_url, diagnosticPublic);
+  assert.equal(fetchedUrls.filter(isStorageGet).length, storageGetsBefore);
+
+  // The upload response itself must still be a usable public URL.
+  const uploadsBeforeBadUrl = uploads.length;
+  const beforeBadUrl = structuredClone(character);
+  nextUploadUrl = "ftp://files.example/portraits/user-1/x.png";
+  const notHttp = await client.callTool({ name: "upload_image", arguments: { category: "portraits", data: PNG.toString("base64") } });
+  assert.equal(notHttp.isError, true);
+  assert.match(JSON.stringify(notHttp.content), /not http\(s\)/);
+  nextUploadUrl = "not a url";
+  const notUrl = await client.callTool({ name: "set_character_art", arguments: { characterId: 95, portraitData: PNG.toString("base64") } });
+  assert.equal(notUrl.isError, true);
+  assert.equal(uploads.length, uploadsBeforeBadUrl + 2);
+  assert.deepEqual(character, beforeBadUrl);
+  const previousOrigin = process.env.PUBLIC_STORAGE_ORIGIN;
+  process.env.PUBLIC_STORAGE_ORIGIN = "http://kong:8000";
+  try {
+    nextUploadUrl = brokenUrl;
+    const internal = await client.callTool({ name: "upload_image", arguments: { category: "backgrounds", data: WEBP.toString("base64") } });
+    assert.equal(internal.isError, true);
+    assert.equal((internal.structuredContent?.data as { storageDiagnostics?: { reason: string } })?.storageDiagnostics?.reason, "storage-origin-unavailable");
+  } finally {
+    if (previousOrigin === undefined) delete process.env.PUBLIC_STORAGE_ORIGIN; else process.env.PUBLIC_STORAGE_ORIGIN = previousOrigin;
+  }
+  assert.equal(fetchedUrls.filter(isStorageGet).length, storageGetsBefore);
+
+  // A caller-supplied storage URL is still checked by a GET. This is the production
+  // 400 from #110, now on the path that does need verification. Capture diagnostics,
+  // verify redaction, and prove the character and campaign writes never run.
   const beforeFailedStorage = structuredClone(character);
-  const priorUploadCount = uploads.length;
+  const beforeFailedCampaign = structuredClone(campaign);
   const diagnostics: string[] = [];
   const previousError = console.error;
   const returnedReports: unknown[] = [];
   console.error = (...args: unknown[]) => { diagnostics.push(args.map(String).join(" ")); };
   try {
-    nextUploadUrl = "http://kong:8000/storage/v1/object/public/portraits/user-1/diagnostic.webp?token=hidden-query";
     const failedStorage = await client.callTool({
-      name: "set_character_art", arguments: { characterId: 95, portraitData: WEBP.toString("base64") },
+      name: "set_character_art", arguments: { characterId: 95, portraitUrl: diagnosticUrl },
     });
     assert.equal(failedStorage.isError, true);
     assert.equal(failedStorage.structuredContent?.code, "VALIDATION_ERROR");
@@ -308,32 +373,30 @@ test("upload_image posts upload-public-file and the art tools store the returned
     const content = failedStorage.content as Array<{ type: string; text?: string }>;
     const text = content.find(part => part.type === "text")?.text ?? "";
     assert.ok(text.startsWith("Image URL returned 400.\n"));
-    assert.deepEqual(JSON.parse(text.slice(text.indexOf("\n") + 1)), failedStorage.structuredContent);
+    assert.deepEqual(JSON.parse(text.slice(text.indexOf("\n") + 1)), JSON.parse(JSON.stringify(failedStorage.structuredContent)));
     assert.doesNotMatch(JSON.stringify(failedStorage), /hidden-query|hidden-redirect|hidden-body|test-token/);
-    assert.equal(uploads.length, priorUploadCount + 1);
     assert.deepEqual(character, beforeFailedStorage);
 
-    nextUploadUrl = "http://kong:8000/storage/v1/object/public/portraits/user-1/diagnostic.webp?token=hidden-query";
-    const failedUpload = await client.callTool({
-      name: "upload_image", arguments: { category: "portraits", data: WEBP.toString("base64") },
+    const failedCampaign = await client.callTool({
+      name: "set_campaign_art", arguments: { campaignId: 7, imageUrl: diagnosticUrl },
     });
-    assert.equal(failedUpload.isError, true);
-    assert.equal(failedUpload.structuredContent?.retryable, false);
-    returnedReports.push((failedUpload.structuredContent?.data as { storageDiagnostics?: unknown })?.storageDiagnostics);
-    assert.doesNotMatch(JSON.stringify(failedUpload), /hidden-query|hidden-redirect|hidden-body|test-token/);
-    assert.deepEqual(character, beforeFailedStorage);
+    assert.equal(failedCampaign.isError, true);
+    assert.equal(failedCampaign.structuredContent?.retryable, false);
+    returnedReports.push((failedCampaign.structuredContent?.data as { storageDiagnostics?: unknown })?.storageDiagnostics);
+    assert.doesNotMatch(JSON.stringify(failedCampaign), /hidden-query|hidden-redirect|hidden-body|test-token/);
+    assert.deepEqual(campaign, beforeFailedCampaign);
   } finally {
     console.error = previousError;
   }
   const lines = diagnostics.filter(line => line.startsWith("[wgui-mcp] storage-image-verification "));
   assert.equal(lines.length, 2);
   const log = JSON.parse(lines[0].slice("[wgui-mcp] storage-image-verification ".length));
-  assert.deepEqual(returnedReports, [log, log]);
+  assert.deepEqual(JSON.parse(JSON.stringify(returnedReports)), [log, log]);
   assert.equal(lines[1], lines[0]);
-  assert.equal(log.originalUrl, "http://kong:8000/storage/v1/object/public/portraits/user-1/diagnostic.webp");
-  assert.equal(log.rewrittenUrl, "https://amba.wandersguide.site/storage/v1/object/public/portraits/user-1/diagnostic.webp");
+  // The caller's URL is rewritten onto the public origin before it is checked.
+  assert.equal(log.originalUrl, "https://amba.wandersguide.site/storage/v1/object/public/portraits/user-1/diagnostic.webp");
+  assert.equal(log.rewrittenUrl, log.originalUrl);
   assert.equal(log.publicStorageOrigin, "https://amba.wandersguide.site");
-  assert.equal(log.category, "portraits");
   assert.equal(log.reason, "storage-fetch-failed");
   assert.deepEqual(log.hops.map((hop: { status: number }) => hop.status), [302, 400]);
   assert.equal(log.hops[0].redirectUrl, "https://storage.example/storage/v1/object/public/portraits/user-1/diagnostic.webp");
