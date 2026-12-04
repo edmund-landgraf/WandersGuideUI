@@ -33,8 +33,8 @@ import {
 } from './shops-generate';
 import { fetchPf2eEquipmentText, fetchPf2eShopCatalog, isPf2eShopItem, mergeShopCatalog, pf2eTraits, shopAonHref, shopAonIndex } from './shops-pf2e';
 import { ShopPopout } from './shop-popout';
-import { collectShopCards, shopExportHtml, shopFoundryManifest } from './shops-export';
-import { formatShopPushResult, pushShopManifestToFoundry } from './shops-foundry-push';
+import { collectShopCards, loadShopFoundryLookup, shopExportHtml, shopFoundryManifest, type ShopFoundryLookup } from './shops-export';
+import { formatShopPushResult, pushShopManifestToFoundry, shopPushResultFailed } from './shops-foundry-push';
 import { ShopsLibrary } from './shops-library';
 import { readGroupingsPreference, ShopDocument, ShopFolderDirectory, ShopProse, ShopsPublic, writeGroupingsPreference } from './shops-public';
 import { SHOP_CONTENT_KIND, shopDraft, shopPublicUrl, shopTrace, shopTraceStart, stockCatalogId, stockSource, type ShopDraft, type ShopPageStyle } from './shops-syndicate';
@@ -474,11 +474,12 @@ function ShopsPage() {
   const [exportNote, setExportNote] = useState('');
   const [foundryNote, setFoundryNote] = useState('');
   const [foundryCustomOnUnmatched, setFoundryCustomOnUnmatched] = useState(false);
-  const [foundryDraft, setFoundryDraft] = useState<{ title: string; stock: ShopStockItem[]; when: Date } | null>(null);
+  const [foundryDraft, setFoundryDraft] = useState<{ title: string; stock: ShopStockItem[]; when: Date; lookup: ShopFoundryLookup | null } | null>(null);
   const [foundryCopied, setFoundryCopied] = useState(false);
   const [foundryPushing, setFoundryPushing] = useState(false);
   const [foundryPushNote, setFoundryPushNote] = useState('');
-  const foundryPushAfterOpen = useRef(false);
+  const [foundryPushFailed, setFoundryPushFailed] = useState(false);
+  const foundryPushAbort = useRef<AbortController | null>(null);
   const foundryScriptRef = useRef<HTMLTextAreaElement>(null);
   const [stockCount, setStockCount] = useState(STOCK_COUNT);
   const [markup, setMarkup] = useState(0);
@@ -601,28 +602,49 @@ function ShopsPage() {
     return { wanderersGuide, pf2e, foundry };
   }, [enabledBooks, items]);
 
+  const closeFoundryDialog = () => {
+    foundryPushAbort.current?.abort();
+    foundryPushAbort.current = null;
+    setFoundryDraft(null);
+  };
+  const openFoundryDialog = async () => {
+    if (!stock || stock.length === 0) return;
+    const presetLabel = SHOP_PRESETS.find((row) => row.id === preset)?.label ?? 'Shop';
+    const settlementLabel = SETTLEMENT_LEVELS.find((row) => row.id === settlement)?.label ?? settlement;
+    const title = shopName.trim() || `${presetLabel} — ${settlementLabel}`;
+    setFoundryCopied(false);
+    setFoundryPushNote('');
+    setFoundryPushFailed(false);
+    setFoundryNote('');
+    setFoundryCustomOnUnmatched(false);
+    const lookup = await loadShopFoundryLookup();
+    setFoundryDraft({ title, stock, when: new Date(), lookup });
+  };
   const foundryManifest = foundryDraft
-    ? shopFoundryManifest(foundryDraft.title, foundryDraft.stock, foundryDraft.when, undefined, foundryNote, { customOnUnmatched: foundryCustomOnUnmatched })
+    ? shopFoundryManifest(foundryDraft.title, foundryDraft.stock, foundryDraft.when, foundryDraft.lookup, foundryNote, { customOnUnmatched: foundryCustomOnUnmatched })
     : null;
   const foundryScript = foundryManifest ? JSON.stringify(foundryManifest, null, 2) : null;
   const pushFoundry = async () => {
     if (!foundryManifest) return;
+    foundryPushAbort.current?.abort();
+    const abort = new AbortController();
+    foundryPushAbort.current = abort;
     setFoundryPushing(true);
     setFoundryPushNote('');
+    setFoundryPushFailed(false);
     try {
-      const status = await pushShopManifestToFoundry(foundryManifest);
+      const status = await pushShopManifestToFoundry(foundryManifest, { signal: abort.signal });
       setFoundryPushNote(formatShopPushResult(status));
+      setFoundryPushFailed(shopPushResultFailed(status));
     } catch (cause) {
+      if (abort.signal.aborted) return;
       setFoundryPushNote(cause instanceof Error ? cause.message : 'Could not push to Foundry.');
+      setFoundryPushFailed(true);
     } finally {
+      if (foundryPushAbort.current === abort) foundryPushAbort.current = null;
       setFoundryPushing(false);
     }
   };
-  useEffect(() => {
-    if (!foundryDraft || !foundryPushAfterOpen.current) return;
-    foundryPushAfterOpen.current = false;
-    void pushFoundry();
-  }, [foundryDraft]);
 
   useEffect(() => {
     const id = new URLSearchParams(location.search).get('id');
@@ -1009,38 +1031,16 @@ function ShopsPage() {
               <button
                 className='rounded-lg bg-card px-4 py-2 text-sm text-foreground ring-1 ring-white/15 disabled:opacity-50'
                 type='button'
-                disabled={!stock || stock.length === 0}
-                onClick={() => {
-                  if (!stock || stock.length === 0) return;
-                  const presetLabel = SHOP_PRESETS.find((row) => row.id === preset)?.label ?? 'Shop';
-                  const settlementLabel = SETTLEMENT_LEVELS.find((row) => row.id === settlement)?.label ?? settlement;
-                  const title = shopName.trim() || `${presetLabel} — ${settlementLabel}`;
-                  setFoundryCopied(false);
-                  setFoundryPushNote('');
-                  setFoundryNote('');
-                  setFoundryCustomOnUnmatched(false);
-                  foundryPushAfterOpen.current = false;
-                  setFoundryDraft({ title, stock, when: new Date() });
-                }}
+                disabled={!stock || stock.length === 0 || foundryPushing}
+                onClick={() => void openFoundryDialog()}
               >
                 Export to Foundry
               </button>
               <button
                 className='rounded-lg bg-card px-4 py-2 text-sm text-foreground ring-1 ring-white/15 disabled:opacity-50'
                 type='button'
-                disabled={!stock || stock.length === 0}
-                onClick={() => {
-                  if (!stock || stock.length === 0) return;
-                  const presetLabel = SHOP_PRESETS.find((row) => row.id === preset)?.label ?? 'Shop';
-                  const settlementLabel = SETTLEMENT_LEVELS.find((row) => row.id === settlement)?.label ?? settlement;
-                  const title = shopName.trim() || `${presetLabel} — ${settlementLabel}`;
-                  setFoundryCopied(false);
-                  setFoundryPushNote('');
-                  setFoundryNote('');
-                  setFoundryCustomOnUnmatched(false);
-                  foundryPushAfterOpen.current = true;
-                  setFoundryDraft({ title, stock, when: new Date() });
-                }}
+                disabled={!stock || stock.length === 0 || foundryPushing}
+                onClick={() => void openFoundryDialog()}
               >
                 Push to Foundry
               </button>
@@ -1378,7 +1378,7 @@ function ShopsPage() {
           <div className='flex max-h-full w-full max-w-2xl flex-col gap-3 rounded-lg bg-card p-4 ring-1 ring-white/15'>
             <div className='flex items-center justify-between gap-3'>
               <p className='text-sm text-foreground'>Foundry import script</p>
-              <button className='shop-action' type='button' onClick={() => setFoundryDraft(null)}>Close</button>
+              <button className='shop-action' type='button' onClick={closeFoundryDialog}>Close</button>
             </div>
             <p className='text-sm text-muted-foreground'>Copy this and paste it into Foundry’s Import AMBA manifest dialog.</p>
             <label className='grid gap-1 text-sm text-muted-foreground'>
@@ -1432,7 +1432,7 @@ function ShopsPage() {
                 {foundryPushing ? 'Pushing…' : 'Push to Foundry'}
               </button>
             </div>
-            {foundryPushNote && <p className='text-sm text-muted-foreground'>{foundryPushNote}</p>}
+            {foundryPushNote && <p className={`text-sm ${foundryPushFailed ? 'text-red-300' : 'text-muted-foreground'}`}>{foundryPushNote}</p>}
           </div>
         </div>
       )}
@@ -1602,6 +1602,8 @@ function ShopDraftView({ id }: { id: string }) {
       homebrew={page.draft.style === 'homebrew-v3'}
       description={page.draft.description}
       folder={page.folder}
+      allowFoundryPush
+      foundryPushUsesShopStock
     />
   );
 }
