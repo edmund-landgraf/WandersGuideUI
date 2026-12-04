@@ -2,9 +2,14 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { pathToFileURL } from 'node:url';
 import { describe, it } from 'node:test';
 import { createFoundryRelay } from './foundry-relay-core.mjs';
-import { runFoundryReadRelay, generateFoundryConnectionCode } from '../../foundry-wanderersguide-import/scripts/foundry-read-relay.js';
+
+const moduleClient = process.env.FOUNDRY_WGI_MODULE
+  ? pathToFileURL(process.env.FOUNDRY_WGI_MODULE)
+  : new URL('../../foundry-wanderersguide-import/scripts/foundry-read-relay.js', import.meta.url);
+const { runFoundryReadRelay, generateFoundryConnectionCode } = await import(moduleClient.href);
 
 const ORIGIN = 'http://localhost:30000';
 const WORLD = 'TestWorld';
