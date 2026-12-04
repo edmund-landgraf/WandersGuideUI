@@ -58,8 +58,9 @@ async function materializeArtUrl(
 ) {
   if (!parsed || !parsed.ok || !parsed.siteRelative || !parsed.url) return parsed;
   const uploaded = await uploadInput(userId, undefined, parsed.url, category);
-  if (uploaded.ok) return { ok: true as const, url: uploaded.url, siteRelative: true };
-  return { ok: true as const, url: parsed.url, siteRelative: true };
+  // uploaded: upload-public-file stored this copy a moment ago. Callers must not GET it back.
+  if (uploaded.ok) return { ok: true as const, url: uploaded.url, siteRelative: true, uploaded: true };
+  return { ok: true as const, url: parsed.url, siteRelative: true, uploaded: false };
 }
 
 function detailsOf(row: Record<string, unknown>) {
@@ -275,12 +276,12 @@ export function registerCharacterSheet(server: McpServer, userId: () => string, 
       const hostedBackground = await materializeArtUrl(userId(), background, "backgrounds");
       let portraitUrl = hostedPortrait?.ok ? hostedPortrait.url : undefined;
       let backgroundUrl = hostedBackground?.ok ? hostedBackground.url : undefined;
-      if (portraitUrl) {
+      if (portraitUrl && !(hostedPortrait?.ok && "uploaded" in hostedPortrait && hostedPortrait.uploaded)) {
         const durable = await durableImageUrl(portraitUrl);
         if (!durable.ok) return fail(durable);
         portraitUrl = durable.url;
       }
-      if (backgroundUrl) {
+      if (backgroundUrl && !(hostedBackground?.ok && "uploaded" in hostedBackground && hostedBackground.uploaded)) {
         const durable = await durableImageUrl(backgroundUrl);
         if (!durable.ok) return fail(durable);
         backgroundUrl = durable.url;
@@ -567,12 +568,15 @@ export function registerCharacterSheet(server: McpServer, userId: () => string, 
       }
       const hosted = await materializeArtUrl(userId(), image, "backgrounds");
       let imageUrlValue = hosted?.ok ? hosted.url : undefined;
+      // A URL upload-public-file just returned is not fetched back. Caller-supplied URLs still are.
+      let freshUpload = Boolean(hosted?.ok && "uploaded" in hosted && hosted.uploaded);
       if (args.imageData !== undefined || args.imageFile !== undefined || args.imageAttachment !== undefined) {
         const uploaded = await uploadInput(userId(), args.imageData, undefined, "backgrounds", args.imageFile, args.imageAttachment, allowLocalFiles);
         if (!uploaded.ok) return fail(uploaded);
         imageUrlValue = uploaded.url;
+        freshUpload = true;
       }
-      if (imageUrlValue) {
+      if (imageUrlValue && !freshUpload) {
         const durable = await durableImageUrl(imageUrlValue);
         if (!durable.ok) return fail(durable);
         imageUrlValue = durable.url;
