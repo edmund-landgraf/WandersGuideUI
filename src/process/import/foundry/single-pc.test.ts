@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { findImportedCharacter, foundryRelayRead, generateFoundryConnectionCode, partyFolders, planImportWrite, planSinglePc } from './single-pc';
+import { findImportedCharacter, foundryRelayRead, generateFoundryConnectionCode, normalizeFoundryWorldAddress, partyFolders, planImportWrite, planSinglePc } from './single-pc';
 
 describe('planSinglePc', () => {
   it('maps name and level and keeps the rest', () => {
@@ -57,6 +57,19 @@ describe('generateFoundryConnectionCode', () => {
   });
 });
 
+describe('normalizeFoundryWorldAddress', () => {
+  it('adds https for a public host and http for loopback', () => {
+    expect(normalizeFoundryWorldAddress('foundry.unwhelm.net')).toBe('https://foundry.unwhelm.net');
+    expect(normalizeFoundryWorldAddress('https://foundry.unwhelm.net/')).toBe('https://foundry.unwhelm.net');
+    expect(normalizeFoundryWorldAddress('localhost:30000')).toBe('http://localhost:30000');
+    expect(normalizeFoundryWorldAddress('127.0.0.1:30000')).toBe('http://127.0.0.1:30000');
+  });
+
+  it('refuses a path', () => {
+    expect(() => normalizeFoundryWorldAddress('https://foundry.unwhelm.net/game')).toThrow(/without a path/);
+  });
+});
+
 describe('foundryRelayRead', () => {
   const relay = 'http://127.0.0.1:8787';
 
@@ -75,6 +88,11 @@ describe('foundryRelayRead', () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
     await expect(foundryRelayRead(relay, 'http://localhost:30000', 'code', 'list')).rejects.toThrow(sentence);
     expect(calls.every((url) => url.startsWith(`${relay}/foundry-relay/`) && !url.includes('/modules/'))).toBe(true);
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      expect(JSON.parse(String(init?.body)).origin).toBe('https://foundry.unwhelm.net');
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    }));
+    await foundryRelayRead(relay, 'foundry.unwhelm.net', '1111111111111111', 'list');
     vi.unstubAllGlobals();
   });
 

@@ -77,6 +77,32 @@ export function foundryRelayUrl(): string {
   return (configured || 'http://127.0.0.1:8787').replace(/\/$/, '');
 }
 
+/** `foundry.unwhelm.net` and `localhost:30000` become origins. The relay matches the origin, not the label. */
+export function normalizeFoundryWorldAddress(raw: string): string {
+  const text = String(raw ?? '').trim();
+  if (!text) throw new Error('Enter the Foundry world address.');
+  const hasScheme = /^https?:\/\//i.test(text);
+  const candidate = hasScheme
+    ? text
+    : `${/^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(text) ? 'http' : 'https'}://${text}`;
+  let url: URL;
+  try {
+    url = new URL(candidate);
+  } catch {
+    throw new Error('Enter a full Foundry world address, such as https://foundry.unwhelm.net.');
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    throw new Error('Enter a Foundry world address with no user, password, query, or fragment.');
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error('Enter an http or https Foundry world address.');
+  }
+  if (url.pathname !== '/' && url.pathname !== '') {
+    throw new Error('Enter the Foundry world address without a path.');
+  }
+  return url.origin;
+}
+
 /** Read one list or one actor from the relay. The relay does not fetch `origin`. */
 export async function foundryRelayRead<T>(
   relayUrl: string,
@@ -86,7 +112,8 @@ export async function foundryRelayRead<T>(
   actorId?: string,
 ): Promise<T> {
   const base = relayUrl.trim().replace(/\/$/, '');
-  if (!base || !origin.trim()) throw new Error('Enter the Foundry world address.');
+  const world = normalizeFoundryWorldAddress(origin);
+  if (!base) throw new Error('Enter the Foundry world address.');
   if (!code.trim()) throw new Error('Enter the connection code.');
   const path = op === 'list' ? RELAY_CHARACTERS : RELAY_ACTOR;
   let response: Response;
@@ -95,7 +122,7 @@ export async function foundryRelayRead<T>(
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        origin: origin.trim(),
+        origin: world,
         code: code.trim(),
         ...(actorId ? { actorId } : {}),
       }),

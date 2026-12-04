@@ -14,7 +14,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: edmund-landgraf/foundry-wanderersguide-import
+          path: foundry-module
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
       - run: npm run test:foundry-relay
+        env:
+          FOUNDRY_WGI_MODULE: ${{ github.workspace }}/foundry-module/scripts/foundry-read-relay.js

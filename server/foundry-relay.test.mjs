@@ -127,6 +127,33 @@ describe('foundry relay', () => {
     }
   });
 
+  it('treats a bare public host as its https origin', async () => {
+    const { server, base } = await listen(createFoundryRelay());
+    try {
+      const loopback = await post(base, '/foundry-relay/v1/characters', { code: CODE, origin: 'localhost:30000' });
+      assert.equal(loopback.status, 401);
+      const missing = await post(base, '/foundry-relay/v1/characters', { code: CODE, origin: 'foundry.unwhelm.net' });
+      assert.equal(missing.status, 401);
+      assert.equal(missing.json.message, 'Connection code rejected.');
+      const joined = await post(base, '/foundry-relay/v1/connect', {
+        code: CODE, worldId: WORLD, origin: 'foundry.unwhelm.net',
+      });
+      assert.equal(joined.status, 200);
+      const token = joined.json.session;
+      const wait = serveOne(base, token, (job) => ({
+        requestId: job.requestId, ok: true, worldId: WORLD, characters: [],
+      }));
+      const listed = await post(base, '/foundry-relay/v1/characters', {
+        code: CODE, origin: 'https://foundry.unwhelm.net',
+      });
+      await wait;
+      assert.equal(listed.status, 200);
+      assert.equal(listed.json.worldId, WORLD);
+    } finally {
+      server.close();
+    }
+  });
+
   it('rejects an unknown code, a mismatched origin, and a different world answer', async () => {
     const { server, base } = await listen(createFoundryRelay());
     try {
