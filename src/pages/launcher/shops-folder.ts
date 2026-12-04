@@ -23,6 +23,8 @@ export type FolderDirectoryShop = {
   style: ShopPageStyle | undefined;
   stock: ShopStockRow[];
   href: string;
+  /** Same key the shop page uses, so a line added here is the same cart line. */
+  cartKey: string;
 };
 
 export type FolderDirectory = {
@@ -78,6 +80,7 @@ export function ownerFolderDirectory(rows: Array<SyndicatedNode<ShopDraft>>, fol
       style: shop.draft?.style,
       stock: shop.draft?.stock ?? [],
       href: `/shops/view/${encodeURIComponent(shop.id)}`,
+      cartKey: shop.id,
     }));
   return { name: folder.name, shops, audience: 'owner' };
 }
@@ -95,6 +98,7 @@ export function publicFolderDirectory(entries: PublicFolderEntry[]): FolderDirec
       style: entry.snapshot?.style,
       stock: entry.snapshot?.stock ?? [],
       href: publicPath(SHOP_PUBLIC_PREFIX, encodeURIComponent(entry.public_token)),
+      cartKey: entry.public_token,
     }));
   return { name: published[0].folder_name, shops, audience: 'public' };
 }

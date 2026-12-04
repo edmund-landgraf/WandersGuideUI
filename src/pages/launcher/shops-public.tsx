@@ -991,17 +991,21 @@ function CartButtons({
   inCart,
   onAdd,
   onRemove,
+  addLabel = 'Add',
 }: {
   row: ShopStockRow;
   inCart: number;
   onAdd: (row: ShopStockRow) => void;
   onRemove: () => void;
+  addLabel?: string;
 }) {
   const priced = itemCopper(row.price) > 0;
   if (!priced) return <span>—</span>;
   return (
     <span className='inline-flex items-center gap-2 whitespace-nowrap'>
-      <button className='underline underline-offset-2' type='button' onClick={() => onAdd(row)}>Add</button>
+      <button className='underline underline-offset-2' type='button' onClick={() => onAdd(row)}>
+        {addLabel}
+      </button>
       <button className='underline underline-offset-2 disabled:opacity-40' type='button' disabled={inCart < 1} onClick={onRemove}>Remove</button>
       {inCart > 0 ? <span>{inCart}</span> : null}
     </span>
@@ -1012,6 +1016,7 @@ export function ShopFolderDirectory({ id }: { id: string }) {
   const [page, setPage] = useState<FolderDirectory | null | undefined>(undefined);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
+  const [cart, setCart] = useState(readShopCart);
   useEffect(() => {
     let cancelled = false;
     const done = shopTraceStart('folder directory');
@@ -1042,6 +1047,34 @@ export function ShopFolderDirectory({ id }: { id: string }) {
   if (page === undefined) return <p className='p-8 text-sm text-muted-foreground'>Loading folder…</p>;
   if (page === null) return <p className='p-8 text-sm text-muted-foreground'>This folder is not available.</p>;
   const homebrew = folderUsesHomebrew(page.shops);
+  const saveCart = (next: ShopCartLine[]) => {
+    writeShopCart(next);
+    setCart(next);
+  };
+  const addRow = (shop: { cartKey: string; name: string }, row: ShopStockRow) => {
+    const copper = itemCopper(row.price);
+    if (copper <= 0) return;
+    const key = cartLineKey(shop.cartKey, row);
+    const cap = Math.max(1, row.quantity ?? 1);
+    const existing = cart.find((line) => line.key === key);
+    if (existing && existing.qty >= cap) return;
+    const folderName = page.name.trim() || undefined;
+    if (existing) {
+      saveCart(cart.map((line) => (line.key === key ? { ...line, qty: line.qty + 1, ...(folderName ? { folderName } : {}) } : line)));
+      return;
+    }
+    saveCart([...cart, { key, shopId: shop.cartKey, shopName: shop.name, ...(folderName ? { folderName } : {}), name: row.name, id: row.id, qty: 1, copper }]);
+  };
+  const removeKey = (key: string) => {
+    const existing = cart.find((line) => line.key === key);
+    if (!existing) return;
+    if (existing.qty <= 1) {
+      saveCart(cart.filter((line) => line.key !== key));
+      return;
+    }
+    saveCart(cart.map((line) => (line.key === key ? { ...line, qty: line.qty - 1 } : line)));
+  };
+  const inCart = (shopKey: string, row: ShopStockRow) => cart.find((line) => line.key === cartLineKey(shopKey, row))?.qty ?? 0;
   const searching = Boolean(query.trim());
   const groupedHits = searching
     ? page.shops
@@ -1074,14 +1107,18 @@ export function ShopFolderDirectory({ id }: { id: string }) {
                   <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Name</th>
                   <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Level</th>
                   <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Price</th>
+                  <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Cart</th>
                 </tr>
               </thead>
               <tbody>
                 {group.rows.map((row) => (
                   <tr className={homebrew ? undefined : 'border-t border-white/10'} key={`${group.shop.id}:${row.id}:${row.name}`}>
-                    <td className={cell}>{row.name}</td>
+                    <td className={cell}><StockName row={row} homebrew={homebrew} /></td>
                     <td className={cell}>{row.level}</td>
                     <td className={cell}>{row.price}</td>
+                    <td className={cell}>
+                      <CartButtons row={row} inCart={inCart(group.shop.cartKey, row)} onAdd={() => addRow(group.shop, row)} onRemove={() => removeKey(cartLineKey(group.shop.cartKey, row))} addLabel='Add to cart' />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -1120,6 +1157,7 @@ export function ShopFolderDirectory({ id }: { id: string }) {
   );
   const note = `${rows.length} shop${rows.length === 1 ? '' : 's'}. This page follows the folder.`;
   const searchBox = <StockTitleSearch value={query} onChange={setQuery} homebrew={homebrew} />;
+  const cartStrip = cart.length > 0 ? <ShopCartStrip homebrew={homebrew} cart={cart} onRemove={removeKey} onClear={() => saveCart([])} /> : null;
 
   if (homebrew) {
     return (
@@ -1137,6 +1175,7 @@ export function ShopFolderDirectory({ id }: { id: string }) {
               </header>
               <p className='brew-note'>{note}</p>
               <div className='mb-4 flex justify-end'>{searchBox}</div>
+              {cartStrip}
               <div className='brew-dir'>{table}</div>
             </article>
           </div>
@@ -1159,6 +1198,7 @@ export function ShopFolderDirectory({ id }: { id: string }) {
               </div>
               {searchBox}
             </div>
+            {cartStrip}
             <div className='overflow-hidden rounded-xl bg-white/5 ring-1 ring-white/20'>{table}</div>
           </div>
         </section>

@@ -74,9 +74,9 @@ describe('public folder directory', () => {
     const directory = publicFolderDirectory([entry('b', 'B Shop', 'tok-b', [1, 3]), entry('a', 'A Shop', 'tok_a', [2])]);
     expect(directory?.audience).toBe('public');
     expect(directory?.name).toBe('Kerse');
-    expect(directory?.shops.map((shop) => [shop.name, shop.href])).toEqual([
-      ['A Shop', '/shops/s/tok_a'],
-      ['B Shop', '/shops/s/tok-b'],
+    expect(directory?.shops.map((shop) => [shop.name, shop.href, shop.cartKey])).toEqual([
+      ['A Shop', '/shops/s/tok_a', 'tok_a'],
+      ['B Shop', '/shops/s/tok-b', 'tok-b'],
     ]);
     expect(directory?.shops.map((shop) => levelSpan(shop.stock))).toEqual(['2', '1–3']);
   });
