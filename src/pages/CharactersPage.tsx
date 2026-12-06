@@ -11,6 +11,7 @@ import exportToJSON from '@export/export-to-json';
 import exportToPDF from '@export/export-to-pdf';
 import { importFromFTC } from '@import/ftc/import-from-ftc';
 import importFromGUIDECHAR from '@import/guidechar/import-from-guidechar';
+import importFromHtml from '@import/html/import-from-html';
 import importFromJSON from '@import/json/import-from-json';
 import PathbuilderInputModal from '@import/pathbuilder/PathbuilderInputModal';
 import { importFromPathbuilder } from '@import/pathbuilder/import-from-pathbuilder';
@@ -47,6 +48,7 @@ import {
   IconCodeDots,
   IconCopy,
   IconDots,
+  IconFileTypeHtml,
   IconFileTypePdf,
   IconPlus,
   IconSearch,
@@ -93,6 +95,7 @@ export function Component() {
   const [loadingCreateRandomCharacter, setLoadingCreateRandomCharacter] = useState(false);
 
   const jsonImportRef = useRef<HTMLButtonElement>(null);
+  const htmlImportRef = useRef<HTMLButtonElement>(null);
   const guidecharImportRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [openedPathbuilderModal, setOpenedPathbuilderModal] = useState(false);
@@ -269,6 +272,14 @@ export function Component() {
                     Import from JSON
                   </Menu.Item>
                   <Menu.Item
+                    leftSection={<IconFileTypeHtml style={{ width: rem(14), height: rem(14) }} />}
+                    onClick={() => {
+                      htmlImportRef.current?.click();
+                    }}
+                  >
+                    Import inventory from a local HTML copy
+                  </Menu.Item>
+                  <Menu.Item
                     leftSection={<IconBrandTidal style={{ width: rem(14), height: rem(14) }} />}
                     onClick={() => {
                       setOpenedPathbuilderModal(true);
@@ -347,6 +358,22 @@ export function Component() {
                 {(props) => (
                   <Button ref={jsonImportRef} {...props}>
                     Import from JSON
+                  </Button>
+                )}
+              </FileButton>
+              <FileButton
+                onChange={async (file) => {
+                  if (!file) return;
+                  setLoadingImportCharacter(true);
+                  await importFromHtml(file);
+                  refetch();
+                  setLoadingImportCharacter(false);
+                }}
+                accept='text/html,.html,.htm'
+              >
+                {(props) => (
+                  <Button ref={htmlImportRef} {...props}>
+                    Import inventory from a local HTML copy
                   </Button>
                 )}
               </FileButton>
