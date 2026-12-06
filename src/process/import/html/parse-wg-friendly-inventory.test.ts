@@ -10,7 +10,7 @@ function item(name: string): Item {
     level: 0,
     rarity: 'COMMON',
     traits: [],
-  } as Item;
+  } as unknown as Item;
 }
 
 describe('parseWgFriendlyInventoryHtml', () => {

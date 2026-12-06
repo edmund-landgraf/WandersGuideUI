@@ -148,7 +148,7 @@ export function inventoryFromParsedFriendly(parsed: ParsedFriendlyInventory, cat
     if (!found) continue;
     const item = cloneDeep(found);
     if (row.quantity > 1) {
-      item.meta_data = { ...(item.meta_data ?? {}), quantity: row.quantity };
+      item.meta_data = { bulk: {}, ...item.meta_data, quantity: row.quantity };
     }
     items.push({
       id: crypto.randomUUID(),
