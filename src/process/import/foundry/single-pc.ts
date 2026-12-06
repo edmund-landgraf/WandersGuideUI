@@ -212,11 +212,14 @@ export function planSinglePc(actor: ActorSource, worldId: string): SinglePcPlan 
 
 function walk(value: unknown, path: string, visit: (path: string, value: unknown) => void): void {
   if (Array.isArray(value)) {
+    if (value.length === 0 && path) visit(path, value);
     value.forEach((entry, index) => walk(entry, path ? `${path}[${index}]` : `[${index}]`, visit));
     return;
   }
   if (value !== null && typeof value === 'object') {
-    for (const [key, entry] of Object.entries(value)) {
+    const entries = Object.entries(value);
+    if (entries.length === 0 && path) visit(path, value);
+    for (const [key, entry] of entries) {
       walk(entry, path ? `${path}.${key}` : key, visit);
     }
     return;
@@ -228,17 +231,15 @@ export function foundryMeta(plan: SinglePcPlan, previous: Record<string, unknown
   const prev = previous ?? {};
   const prevFoundry =
     prev.foundry && typeof prev.foundry === 'object' ? (prev.foundry as Record<string, unknown>) : {};
-  const prevLeftovers =
-    prevFoundry.leftovers && typeof prevFoundry.leftovers === 'object'
-      ? (prevFoundry.leftovers as Record<string, unknown>)
-      : {};
   return {
     ...prev,
     foundry: {
       ...prevFoundry,
       worldId: plan.worldId,
       actorId: plan.actorId,
-      leftovers: { ...prevLeftovers, ...plan.leftovers },
+      // The relay sends a complete snapshot. Keeping old keys leaves stale
+      // values visible after they have been removed from the Foundry actor.
+      leftovers: plan.leftovers,
       ledger: plan.rows,
     },
   };

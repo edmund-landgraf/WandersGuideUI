@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 
 import { applyCharacterWrite, listCharacterChoices, type OpenChoice } from "./character-choices.js";
@@ -386,7 +387,8 @@ export function registerCharacterCatalog(server: McpServer, userId: () => string
         "Picks run in order against the character as updated by the earlier picks, so a later pick may answer a dependent choice an earlier pick opened. Each pick is validated exactly like choose.",
         "Default (atomic false): legal picks are saved and illegal ones are reported per pick with a code and reason; a failed pick changes nothing. atomic true saves nothing unless every pick is legal; use it only when the picks must succeed together.",
         "Returns per-pick results, applied/failed counts, the saved row summary, and the remaining open choices (same shape as list_open_choices).",
-        "If a save returns saveOutcome=unknown, reload the character and list_open_choices before retrying; do not assume the write failed or replay the batch blindly.",
+        "If update-character drops after commit, choose_many read-backs once with find-character and returns saved=true when every field in the intended patch matches; it never replays an ambiguous write.",
+        "If a save stays unconfirmed (saveOutcome=unknown), reload with list_open_choices before retrying; do not assume the write failed or replay the batch blindly.",
       ].join(" "),
       annotations: writes,
       inputSchema: {
@@ -428,7 +430,19 @@ export function registerCharacterCatalog(server: McpServer, userId: () => string
       } catch (error) {
         return thrown(error);
       }
-      const saved = await saveRow(userId(), loaded.data, savePatch(drafted));
+      const patch = savePatch(drafted);
+      let saved = await saveRow(userId(), loaded.data, patch);
+      if (!saved.ok && saved.saveOutcome === "unknown") {
+        // A lost response does not tell us whether update-character committed. Read
+        // the row once and accept only an owner-scoped exact match for every field
+        // this operation intended to write; never replay an ambiguous write.
+        const current = await loadRow(userId(), args.characterId);
+        if (current.ok && !ownerGuard(current.data, userId()) && Object.entries(patch).every(([key, value]) =>
+          isDeepStrictEqual(current.data[key], value),
+        )) {
+          saved = current;
+        }
+      }
       if (!saved.ok) return fail(saved);
       let openChoices: OpenChoice[] | null = null;
       let openChoicesError: string | null = null;

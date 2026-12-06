@@ -135,7 +135,7 @@ describe('CharacterSchema foundry meta', () => {
     expect(returned.hp_current).toBe(20);
     expect(returned.meta_data?.calculated_stats?.hp_max).toBe(24);
     expect(returned.meta_data?.foundry?.worldId).toBe('world-a');
-    expect(returned.meta_data?.foundry?.leftovers?.['items[0].name']).toBe('Longsword');
+    expect(returned.meta_data?.foundry?.leftovers).not.toHaveProperty('items[0].name');
     expect(returned.meta_data?.foundry?.leftovers?.['items[0].system.rules[0].key']).toBe('FlatModifier');
     expect(findImportedCharacter([returned, otherWorld], 'world-a', 'actor1')?.id).toBe(9);
     expect(findImportedCharacter([returned, otherWorld], 'world-b', 'actor1')?.id).toBe(10);

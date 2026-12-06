@@ -63,40 +63,53 @@ export async function invokeFunction(userId: string, name: string, body: Record<
   let stage = "request";
   let response: Response;
   let text: string;
-  try {
-    response = await fetchImpl(`${functionsBaseUrl()}/functions/v1/${name}`, {
-      method: "POST",
-      headers: {
-        apikey: anon,
-        Authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-        "x-request-id": requestId,
-      },
-      body: JSON.stringify(body),
-    });
-    // Headers can arrive successfully even if the response stream is reset.
-    // Treat a lost response exactly like a transport failure; never replay a write.
-    stage = "response-body";
-    text = await response.text();
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "";
-    const cause = error instanceof Error ? error.cause : undefined;
-    const causeCode = cause && typeof cause === "object" && "code" in cause ? String((cause as { code: unknown }).code) : "";
-    const directCode = error && typeof error === "object" && "code" in error ? String((error as { code: unknown }).code) : "";
-    const code = [causeCode, directCode].find(value => /^(?:UND_ERR_[A-Z_]+|E[A-Z0-9_]{2,30})$/.test(value));
-    const causeMessage = cause instanceof Error ? cause.message : "";
-    const retryable = /fetch failed|timeout|terminated|abort|ECONNRESET|EAI_AGAIN|ENOTFOUND|UND_ERR/i.test(`${message} ${causeCode} ${directCode} ${causeMessage}`);
-    // Never log or return arbitrary error text: it may contain URLs, credentials, or payloads.
-    const diagnostic = code ? ` (${code})` : "";
-    console.error(`[wgui-mcp] ${name} request=${requestId} stage=${stage} transport error${diagnostic}`);
-    return {
-      ok: false,
-      code: "INTERNAL_ERROR",
-      message: `${name} transport failed${diagnostic}; request ${requestId}.`,
-      retryable,
-      requestId,
-      ...(isSave ? { saveOutcome: "unknown" as const } : {}),
-    };
+  let attempt = 0;
+  while (true) {
+    stage = "request";
+    try {
+      response = await fetchImpl(`${functionsBaseUrl()}/functions/v1/${name}`, {
+        method: "POST",
+        headers: {
+          apikey: anon,
+          Authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          "x-request-id": requestId,
+          "x-request-attempt": String(attempt + 1),
+        },
+        body: JSON.stringify(body),
+      });
+      // Headers can arrive successfully even if the response stream is reset.
+      // Treat a lost response exactly like a transport failure; never replay a write.
+      stage = "response-body";
+      text = await response.text();
+      break;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      const cause = error instanceof Error ? error.cause : undefined;
+      const causeCode = cause && typeof cause === "object" && "code" in cause ? String((cause as { code: unknown }).code) : "";
+      const directCode = error && typeof error === "object" && "code" in error ? String((error as { code: unknown }).code) : "";
+      const code = [causeCode, directCode].find(value => /^(?:UND_ERR_[A-Z_]+|E[A-Z0-9_]{2,30})$/.test(value));
+      const causeMessage = cause instanceof Error ? cause.message : "";
+      const retryable = /fetch failed|timeout|terminated|abort|ECONNRESET|EAI_AGAIN|ENOTFOUND|UND_ERR/i.test(`${message} ${causeCode} ${directCode} ${causeMessage}`);
+      // A failed find is safe to repeat. A write is never replayed because the server
+      // may have committed it before the connection failed.
+      if (!isSave && name === "find-character" && retryable && attempt === 0) {
+        attempt += 1;
+        console.warn(`[wgui-mcp] ${name} request=${requestId} retry=1 after transport error${code ? ` (${code})` : ""}`);
+        continue;
+      }
+      // Never log or return arbitrary error text: it may contain URLs, credentials, or payloads.
+      const diagnostic = code ? ` (${code})` : "";
+      console.error(`[wgui-mcp] ${name} request=${requestId} stage=${stage} transport error${diagnostic}`);
+      return {
+        ok: false,
+        code: "INTERNAL_ERROR",
+        message: `${name} transport failed${diagnostic}; request ${requestId}.`,
+        retryable,
+        requestId,
+        ...(isSave ? { saveOutcome: "unknown" as const } : {}),
+      };
+    }
   }
   let payload: unknown = null;
   if (text) {

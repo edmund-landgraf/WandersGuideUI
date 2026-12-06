@@ -32,7 +32,7 @@ type Props = {
   accessToken: string | undefined;
   characters: Character[];
   onClose: () => void;
-  onImported: (message: string) => void;
+  onImported: (message: string, closeDialog?: boolean) => void;
 };
 
 function linkedCharacter(characters: Character[], worldId: string, actorId: string) {
@@ -98,6 +98,9 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
     return findBuilderCharacter(characters, {
       wgId: link?.wgId as number | string | undefined,
       host: typeof link?.host === 'string' ? link.host : undefined,
+      // Compare the configured Functions host. browserSupabaseUrl may rewrite
+      // local requests through Vite, which is not the host stored by Foundry.
+      signedInHost: import.meta.env.VITE_SUPABASE_URL,
       worldId: plan.worldId,
       actorId: plan.actorId,
     });
@@ -132,10 +135,11 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
     if (!plans.length) return;
     setBusy(true);
     setError(null);
+    const completed = new Set<string>();
+    let created = 0;
+    let updated = 0;
     try {
       await ensurePhase1PublicUser(accessToken);
-      let created = 0;
-      let updated = 0;
       for (const plan of plans) {
         const lookup = () => matchPlan(plan);
         const found = lookup();
@@ -161,6 +165,7 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
           await phase1Request<Character>('create-character', decision.body, accessToken);
           created += 1;
         }
+        completed.add(plan.actorId);
       }
       const partyName = chosenParty?.folderName;
       if (plans.length === 1 && !chosenParty) {
@@ -171,7 +176,13 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
       }
       onClose();
     } catch (cause) {
+      // If a party write failed partway through, keep completed actors out of
+      // the retry set and refresh the parent list so they cannot be duplicated.
       setError(cause instanceof Error ? cause.message : 'Import failed.');
+      if (completed.size) {
+        setPlans((current) => current.filter((plan) => !completed.has(plan.actorId)));
+        onImported(`Partial import completed: imported ${created}, updated ${updated}. The character list was refreshed; retry covers only the remaining characters.`, false);
+      }
     } finally {
       setBusy(false);
     }
@@ -291,6 +302,14 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
               return (
                 <div key={plan.actorId}>
                   <p>{plan.counts.mapped} mapped, {plan.counts.included} included, {plan.counts.unresolved} unresolved, {plan.counts['leftover-preserved']} leftover-preserved, {plan.counts.dropped} dropped.</p>
+                  <details className='mt-2'>
+                    <summary className='cursor-pointer'>Review every received data path</summary>
+                    <ul className='mt-2 max-h-48 space-y-1 overflow-auto text-xs'>
+                      {plan.rows.map((row, index) => (
+                        <li key={`${row.path}-${index}`}><code>{row.path}</code> — {row.status}: {row.reason}</li>
+                      ))}
+                    </ul>
+                  </details>
                   {found.action === 'reject' ? (
                     <p className='mt-2'>{found.reason === 'host-mismatch'
                       ? `"${plan.name ?? 'This character'}" is linked to a different Wanderer's Guide server. Nothing will be written.`
@@ -298,11 +317,12 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
                   ) : rejected ? (
                     <p className='mt-2'>Import needs a string name and a numeric level to create "{plan.name ?? 'this character'}". The other values stay in the leftovers.</p>
                   ) : (
-                    <p className='mt-2'>Import will {verb} "{plan.name ?? 'this character'}"{plan.level != null ? `, level ${plan.level}` : ''}. Feats, spells, and gear stay in the leftovers.</p>
+                    <p className='mt-2'>Import will {verb} "{plan.name ?? 'this character'}"{plan.level != null ? `, level ${plan.level}` : ''}. Other received values are preserved in the Foundry import record.</p>
                   )}
                 </div>
               );
             })}
+            <p className='text-xs text-p1-muted'>This review lists the payload received by Wanderer’s Guide. The Foundry Import module removes biography, descriptions, notes, and secret fields before sending data, so those source paths are not available to this review.</p>
           </div>
         )}
 

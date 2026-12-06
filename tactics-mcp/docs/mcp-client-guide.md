@@ -473,6 +473,7 @@ The client decides how to group picks. What tends to work:
 5. A level-5 build typically takes about 5-7 batches. Each one is a single read and a single save, however many picks it holds.
 6. Leave `atomic` off unless the picks must succeed together. By default the legal picks save and each bad pick comes back with its reason, so you can fix just those.
 7. Use `choose` for a one-off correction.
+8. A dropped save response can still end with `saved: true` after `choose_many` read-backs the row. When `saveOutcome=unknown` and `saved` is false, call `list_open_choices` before retrying; never replay the same batch blindly.
 
 > *Example prompt:* "Using the wgui tools, create a level 1 human fighter named Aragorn. Use the Core rules only. Say what you'll change before each write, fill every open choice with sensible options, add a longsword and adventurer's pack, then export the slim JSON."
 

@@ -189,7 +189,7 @@ describe('planImportWrite', () => {
     };
     expect(meta.calculated_stats).toEqual({ hp_max: 20 });
     expect(meta.reset_hp).toBe(false);
-    expect(meta.foundry.leftovers['items[0].name']).toBe('Longsword');
+    expect(meta.foundry.leftovers).not.toHaveProperty('items[0].name');
     expect(meta.foundry.leftovers['items[0].system.rules[0].key']).toBe('FlatModifier');
   });
 });

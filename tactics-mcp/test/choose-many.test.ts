@@ -345,6 +345,64 @@ test("choose_many saves a 22-pick batch of already-open choices in one builder p
   }
 });
 
+test("choose_many retries a transient read transport failure once", async () => {
+  const h = await harness([ranger(38)]);
+  let failedRead = false;
+  try {
+    setCharacterFetch(async (input, init) => {
+      const name = String(input).split("/").pop()!;
+      const body = JSON.parse(String(init?.body ?? "{}")) as Json;
+      h.calls.push(name);
+      const row = h.rows.get(body.id as number)!;
+      if (name === "find-character" && !failedRead) {
+        failedRead = true;
+        throw new TypeError("fetch failed", { cause: Object.assign(new Error("socket reset"), { code: "ECONNRESET" }) });
+      }
+      if (name === "find-character") return jsonResponse({ status: "success", data: row });
+      if (name === "update-character") {
+        assert.equal(body.expected_updated_at, row.updated_at);
+        const next = { ...row, ...body, updated_at: `${row.updated_at}+` };
+        delete next.expected_updated_at;
+        h.rows.set(row.id as number, next);
+        return jsonResponse({ status: "success", data: next });
+      }
+      return jsonResponse({ status: "error", message: "unexpected" }, 404);
+    });
+    const result = await h.client.callTool({ name: "choose_many", arguments: { characterId: 38, picks: [{ choiceId: "class_skill-1", optionId: "nature" }] } });
+    assert.equal(result.isError, undefined, JSON.stringify(result));
+    assert.equal((result.structuredContent as Json).saved, true);
+    assert.equal(count(h.calls, "find-character"), 2);
+    assert.equal(count(h.calls, "update-character"), 1);
+  } finally { await h.close(); }
+});
+
+test("choose_many verifies a committed save after the response connection drops, without replaying it", async () => {
+  const h = await harness([ranger(39)]);
+  try {
+    setCharacterFetch(async (input, init) => {
+      const name = String(input).split("/").pop()!;
+      const body = JSON.parse(String(init?.body ?? "{}")) as Json;
+      h.calls.push(name);
+      const row = h.rows.get(body.id as number)!;
+      if (name === "find-character") return jsonResponse({ status: "success", data: row });
+      if (name === "update-character") {
+        assert.equal(body.expected_updated_at, row.updated_at);
+        const next = { ...row, ...body, updated_at: `${row.updated_at}+` };
+        delete next.expected_updated_at;
+        h.rows.set(row.id as number, next);
+        throw new TypeError("fetch failed", { cause: Object.assign(new Error("connection reset after commit"), { code: "ECONNRESET" }) });
+      }
+      return jsonResponse({ status: "error", message: "unexpected" }, 404);
+    });
+    const result = await h.client.callTool({ name: "choose_many", arguments: { characterId: 39, picks: [{ choiceId: "class_skill-1", optionId: "nature" }] } });
+    assert.equal(result.isError, undefined, JSON.stringify(result));
+    assert.equal((result.structuredContent as Json).saved, true);
+    assert.equal(count(h.calls, "find-character"), 2, "initial load plus read-back confirmation");
+    assert.equal(count(h.calls, "update-character"), 1, "an ambiguous write must never be replayed");
+    assert.deepEqual(selectionsOf(h.rows.get(39)!), { "class_skill-1": "nature" });
+  } finally { await h.close(); }
+});
+
 test("choose_many reports a dropped character save as a retryable transport error", async () => {
   const h = await harness([ranger(31)]);
   const token = process.env.WG_ACCESS_TOKEN;
@@ -453,7 +511,7 @@ test("planPicks leaves selections untouched by a failed pick and reports what a 
 });
 
 
-test("choose_many reports a dropped response body without replaying the character save", async () => {
+test("choose_many confirms a committed save after a dropped response body without replaying it", async () => {
   const h = await harness([ranger(34)]);
   try {
     setCharacterFetch(async (input, init) => {
@@ -471,11 +529,9 @@ test("choose_many reports a dropped response body without replaying the characte
       return row ? jsonResponse({ status: "success", data: row }) : jsonResponse({ status: "error", message: "nope" }, 404);
     });
     const result = await h.client.callTool({ name: "choose_many", arguments: { characterId: 34, picks: [{ choiceId: "class_skill-1", optionId: "nature" }] } });
-    assert.equal(result.isError, true);
-    assert.equal((result.structuredContent as Json).retryable, true);
-    assert.equal((result.structuredContent as Json).saveOutcome, "unknown");
-    assert.equal((result.structuredContent as Json).requiresReload, true);
-    assert.match(JSON.stringify(result), /ECONNRESET/);
+    assert.equal(result.isError, undefined, JSON.stringify(result));
+    assert.equal((result.structuredContent as Json).saved, true);
+    assert.equal(count(h.calls, "find-character"), 2, "initial load plus read-back confirmation");
     assert.equal(count(h.calls, "update-character"), 1, "an ambiguous write must not be replayed");
     assert.equal(selectionsOf(h.rows.get(34)!)["class_skill-1"], "nature");
   } finally { await h.close(); }

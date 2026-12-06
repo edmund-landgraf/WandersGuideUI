@@ -1821,8 +1821,8 @@ export function Phase1CharactersPage() {
           accessToken={session?.access_token}
           characters={characters.data ?? []}
           onClose={() => setFoundryImportOpen(false)}
-          onImported={(message) => {
-            setFoundryImportOpen(false);
+          onImported={(message, closeDialog = true) => {
+            if (closeDialog) setFoundryImportOpen(false);
             void queryClient.invalidateQueries({ queryKey: ['phase1-characters', session?.user.id] });
             setJoinStatus(message);
           }}

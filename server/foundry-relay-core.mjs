@@ -8,6 +8,7 @@ const MAX_MODULE_BODY = 1_500_000;
 const WAIT_MS = 20_000;
 const READ_MS = 8_000;
 const SESSION_MS = 60_000;
+const MAX_SESSIONS = 256;
 const MIN_CODE = 16;
 const MAX_DEPTH = 32;
 
@@ -121,6 +122,12 @@ export function createFoundryRelay({ allowOrigins = [], log = () => {} } = {}) {
     session.expires = Date.now() + SESSION_MS;
   }
 
+  function pruneExpiredSessions(now = Date.now()) {
+    for (const session of sessions.values()) {
+      if (session.expires < now) dropSession(session);
+    }
+  }
+
   function sessionFromToken(token) {
     if (typeof token !== 'string' || token.length < 16) return null;
     const session = sessions.get(token);
@@ -216,6 +223,7 @@ export function createFoundryRelay({ allowOrigins = [], log = () => {} } = {}) {
   }
 
   async function connect(req, res) {
+    pruneExpiredSessions();
     const body = await readBody(req, 4_096);
     const origin = worldOrigin(body.origin);
     const worldId = typeof body.worldId === 'string' && WORLD_ID_TEXT.test(body.worldId) ? body.worldId : null;
@@ -234,6 +242,11 @@ export function createFoundryRelay({ allowOrigins = [], log = () => {} } = {}) {
         return;
       }
       if (old) dropSession(old);
+    }
+    if (sessions.size >= MAX_SESSIONS) {
+      trace('connect-rejected', { reason: 'session-capacity', sessions: sessions.size });
+      send(res, 503, { message: 'The Foundry relay is busy. Try again shortly.', debug: 'session-capacity' }, req);
+      return;
     }
     const token = randomBytes(32).toString('hex');
     const session = {
