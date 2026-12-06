@@ -1,58 +1,45 @@
-# Shop lines should use the wgi_rules Foundry slug
+# Shop lines use the exported Foundry lookup
 
-**Status: recommended, not implemented.**
+**Status: implemented.** The browser loads `public/data/shop-foundry-lookup.json`. It does not connect to Postgres, and it does not invent a compendium slug from the display name.
 
-A shop send to Foundry (`amba:wgui-shop:koll`, 2026-11-23) created Vine of Roses and rejected two lines:
+## Why a name-derived slug failed
 
-- `Plate of Yled (Graveknight Plate)` — slug `plate-of-yled-graveknight-plate` is not in `pf2e.equipment-srd`. The compendium item is `plate-of-yled`.
-- `Energized Shield` — slug `energized-shield` is not in the pack. Foundry has `energized-shield-lesser`, `energized-shield-moderate`, `energized-shield-greater`, and `energized-shield-major`.
+A shop send to Foundry (`amba:wgui-shop:koll`, 2026-11-23) created Vine of Roses and rejected two lines when every slug came from `foundryItemSlug(item.name)` and every pack was `pf2e.equipment-srd`:
 
-## What already works
+- `Plate of Yled (Graveknight Plate)` became `plate-of-yled-graveknight-plate`. The compendium item is `plate-of-yled`.
+- `Energized Shield` became `energized-shield`. Foundry has `energized-shield-lesser`, `energized-shield-moderate`, `energized-shield-greater`, and `energized-shield-major`.
 
-Character import in `foundry-wanderersguide-import` does not connect to Postgres. It loads `data/match-catalog.json`, built by `db/tools/export-match-catalog.mjs` from `wgi_rules`:
+`foundryItemSlug` remains in `src/pages/launcher/shops-export.ts` for the shop folder id (`encounterId`). Stock lines do not use it.
 
-- active rows in `compendium_match_aliases`
-- active rows in `wg_pf2e_catalog_matches` whose Wanderer's Guide name and Foundry name differ after sluggify
-- active rows in `compendium_match_rules`
+## Where the lookup comes from
 
-`pf2e_catalog_entries` holds the Foundry document id, pack, and slug. `wg_keyword_snapshot.wg_id` is the Wanderer's Guide id. `wg_pf2e_catalog_matches` is one row per snapshot entity (`active`, `ambiguous`, or `unresolved`).
+`scripts/export-shop-foundry-lookup.mjs` reads local `wgi_rules` (`docker exec -i my-postgres psql -U appuser -d wgi_rules`) and writes `{ version: 1, rows, formulas, foundryItems }`:
 
-That database now lives in three places, with the same row counts after the 2026-11-23 copy from DAEDALUS:
+- `rows` — Wanderer's Guide items from `wg_keyword_snapshot` (`source_table = 'item'`), `wg_pf2e_catalog_matches`, and `pf2e_catalog_entries`. Status is `active`, `ambiguous`, or `unresolved`, with pack and slug when the match has a catalog entry.
+- `formulas` — active rows from `pf2e_formula_entries`.
+- `foundryItems` — equipment in `pf2e.equipment-srd` with a document id and slug. A `wgId` is included only when exactly one active item match points at that entry.
 
-| Host | Database |
-|---|---|
-| This machine, `my-postgres` | `wgi_rules` |
-| `vps-unwh`, `my-postgres` | `wgi_rules` |
-| DAEDALUS, `my-postgres` | `wgi_rules` (source of the dump) |
+`vps-ahhh` does not have `wgi_rules`. Copying the database does not change a running app. Ship a newly exported `shop-foundry-lookup.json`. The tactics MCP server reads the same file (`WGUI_SHOP_LOOKUP_PATH`, or `public/data/shop-foundry-lookup.json`) and can serve it at `GET /api/shops/foundry-lookup`.
 
-`vps-ahhh` does not have `wgi_rules`. The shop module and the character importer both stay off that host's Postgres.
+The same database lives on this machine, on `vps-unwh`, and on DAEDALUS (`my-postgres` / `wgi_rules`). DAEDALUS was the source of the 2026-11-23 copy. Character import still uses its own `data/match-catalog.json`. Regenerating that file does not update the shop lookup.
 
-Copying the database does not change a running import. The module only sees a newly exported `data/match-catalog.json` copied into the module folder. The exporter's default connection (`docker exec -i my-postgres psql -U appuser -d wgi_rules`) is the local database.
+## How a stock line is resolved
 
-## What the shop does instead
+`loadShopFoundryLookup` fetches `/data/shop-foundry-lookup.json`. `shopCatalogMatch` then `shopStockFoundryManifest` decide the payload:
 
-`shopStockFoundryManifest` in `src/pages/launcher/shops-export.ts` sets every line's slug with `foundryItemSlug(item.name)` and always sends pack `pf2e.equipment-srd`. Parentheses stay in the slug, so a base-armor note becomes part of the lookup key.
+1. A line whose name starts with `Formula:` uses the formula rows only. A Wanderer's Guide id match with status `active` and a pack and slug is sent. Anything else is skipped as `formula-not-cataloged`.
+2. Any other line with a Wanderer's Guide id uses `rows` for that `wgId`, including `ambiguous` and `unresolved`. Only `active` plus a pack and slug goes on the payload. The display name is not a fallback.
+3. A line with no Wanderer's Guide id can match `foundryItems` by a unique equipment name. `Greater X` and `X (Greater)` share a key. Two different pack/slug hits for that name are not a match.
+4. The sent item uses the catalog pack and slug, the Foundry equipment name when that row has one, and a quantity from 1 to 50.
 
-`foundry-pf2-import` `scripts/manifest/importManifest.mjs` calls `lookupPackSlug(pack, slug)` and reports `not in <pack>` when the live compendium index has no such key. It does not read `match-catalog.json`.
+Unmatched lines are listed on the manifest as `skipped`, with status `catalog-not-loaded` (no file), `missing-id`, `unresolved`, `ambiguous`, or `formula-not-cataloged`. `lookupStatus` is `catalog-loaded` or `match-catalog-not-loaded`.
 
-## Change the shop manifest
+`customOnUnmatched` is a separate choice on the shop send. For `unresolved`, `ambiguous`, `missing-id`, and `catalog-not-loaded`, the line is sent as a custom item (name, quantity, and any description, level, price, rarity, bulk) instead of being skipped. That is not a catalog match. Formulas still stay off the payload unless they have an active formula row.
 
-Resolve each stock line by Wanderer's Guide item id before building the manifest:
-
-1. `wg_keyword_snapshot` where `source_table = 'item'` and `wg_id` is the item id.
-2. `wg_pf2e_catalog_matches` for that snapshot row.
-3. `pf2e_catalog_entries` for pack, `pf2e_slug`, and Foundry document id.
-
-Send that slug and pack. Keep `foundryItemSlug` only when the match is an exact name (Vine of Roses) or when no catalog row exists and the display name already is the compendium name.
-
-Use an `active` match only. Leave `ambiguous` and `unresolved` off the Foundry payload and say so in the shop result, the same way the character importer reports "match catalog not loaded" rather than guessing.
-
-A Wanderer's Guide family name with no grade has no single Foundry row. Energized Shield stays unresolved until the shop line names one grade. The catalog export drops aliases whose slugs are identical, so it will not invent `energized-shield-lesser` from `energized-shield`.
-
-The browser should not open Postgres. Export a shop lookup file from `wgi_rules` (Wanderer's Guide item id, Foundry pack, Foundry slug, status), the same pattern as `match-catalog.json`, and have the shop manifest read that file. Regenerating the character catalog is a separate step and does not fix the shop.
+A family name with no grade, such as Energized Shield, stays unresolved until the line names one grade. The export does not invent `energized-shield-lesser` from `energized-shield`.
 
 ## Leave alone
 
 - Do not point the Foundry module at `vps-unwh` or at local Postgres.
 - Do not put `wgi_rules` on `vps-ahhh`.
-- Do not change character-import matching. After a rules change, regenerate `data/match-catalog.json` and ship that file.
+- Do not change character-import matching. After a rules change, regenerate `data/match-catalog.json` and ship that file. Regenerate `public/data/shop-foundry-lookup.json` separately for shops.

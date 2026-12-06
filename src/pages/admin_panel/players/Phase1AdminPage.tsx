@@ -3,7 +3,7 @@ import { WorkspaceHeader } from '@pages/phase1/Phase1Workspace';
 import { useEffect, useState } from 'react';
 import { AdminGate } from './AdminGate';
 import { AdminPlayerRow } from './AdminPlayerRow';
-import { AdminPlayerSort, useAdminPlayers } from './admin-api';
+import { AdminExpand, AdminPlayerSort, useAdminPlayers } from './admin-api';
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { getCachedPublicUser } from '@auth/user-manager';
 
@@ -26,6 +26,9 @@ function AdminPlayers() {
   const [provider, setProvider] = useState('');
   const [sort, setSort] = useState<AdminPlayerSort | null>(null);
   const [direction, setDirection] = useState<'asc' | 'desc'>('asc');
+  const [expand, setExpand] = useState<AdminExpand>('characters');
+  const [showCampaignArt, setShowCampaignArt] = useState(false);
+  const [showCharacterArt, setShowCharacterArt] = useState(false);
   const onSort = (key: AdminPlayerSort) => {
     if (sort === key) setDirection((d) => (d === 'asc' ? 'desc' : 'asc'));
     else { setSort(key); setDirection('asc'); }
@@ -52,26 +55,54 @@ function AdminPlayers() {
             <p className='mt-2 text-sm text-p1-muted'>Every player's character workspace, one layer up. Character links open a read-only admin view.</p>
             <p className='mt-2 text-xs text-p1-muted'>{players.data ? `${total} players` : ' '}</p>
           </div>
-          <div className='flex flex-wrap items-center gap-2'>
-            <input className='settings-input h-9 w-64' placeholder='Search name, email, or user id' value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} />
-            <select className='settings-input h-9' value={tier} onChange={(e) => { setTier(e.target.value); setPage(0); }} aria-label='Patreon tier'>
-              <option value=''>All tiers</option>
-              <option value='NONE'>No Patreon</option>
-              <option value='ADVOCATE'>Advocate</option>
-              <option value='WANDERER'>Wanderer</option>
-              <option value='LEGEND'>Legend</option>
-              <option value='GAME-MASTER'>Game Master</option>
-            </select>
-            <select className='settings-input h-9' value={provider} onChange={(e) => { setProvider(e.target.value); setPage(0); }} aria-label='Login method'>
-              <option value=''>All logins</option>
-              <option value='email'>Email</option>
-              <option value='google'>Google</option>
-              <option value='discord'>Discord</option>
-            </select>
+          <div className='flex w-full max-w-xl flex-col items-stretch gap-2'>
+            <input className='settings-input h-9 w-full' placeholder='Search name, email, or user id' value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} />
+            <FilterRadios
+              label='Expand'
+              value={expand}
+              onChange={(value) => setExpand(value as AdminExpand)}
+              options={[
+                { value: 'characters', label: 'Characters' },
+                { value: 'campaigns', label: 'Campaigns' },
+              ]}
+            />
+            <FilterRadios
+              label='Patreon tier'
+              value={tier}
+              onChange={(value) => { setTier(value); setPage(0); }}
+              options={[
+                { value: '', label: 'All tiers' },
+                { value: 'NONE', label: 'No Patreon' },
+                { value: 'ADVOCATE', label: 'Advocate' },
+                { value: 'WANDERER', label: 'Wanderer' },
+                { value: 'LEGEND', label: 'Legend' },
+                { value: 'GAME-MASTER', label: 'Game Master' },
+              ]}
+            />
+            <FilterRadios
+              label='Login method'
+              value={provider}
+              onChange={(value) => { setProvider(value); setPage(0); }}
+              options={[
+                { value: '', label: 'All logins' },
+                { value: 'email', label: 'Email' },
+                { value: 'google', label: 'Google' },
+                { value: 'discord', label: 'Discord' },
+                { value: 'github', label: 'GitHub' },
+              ]}
+            />
+            <label className='flex items-center gap-2 text-sm text-p1-muted'>
+              <input type='checkbox' checked={showCharacterArt} onChange={(e) => setShowCharacterArt(e.target.checked)} />
+              Character art
+            </label>
+            <label className='flex items-center gap-2 text-sm text-p1-muted'>
+              <input type='checkbox' checked={showCampaignArt} onChange={(e) => setShowCampaignArt(e.target.checked)} />
+              Campaign art
+            </label>
           </div>
         </div>
 
-        <div className='grid grid-cols-[auto_1fr_7rem_7rem_4rem_5rem_10rem] gap-3 px-2 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-p1-muted'>
+        <div className='grid grid-cols-[auto_minmax(0,1fr)_6.5rem_8rem_3.5rem_6.5rem_12.5rem] gap-3 px-2 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-p1-muted'>
           <span className='w-8' />
           <span className='flex items-center gap-3'>{sh('name', 'Player')}{sh('email', 'Email')}</span>
           {sh('login', 'Login')}
@@ -86,7 +117,9 @@ function AdminPlayers() {
           ) : players.error ? (
             <p className='px-2 py-3 text-sm text-red-400'>{(players.error as Error).message}</p>
           ) : players.data?.players.length ? (
-            players.data.players.map((player) => <AdminPlayerRow key={player.user_id} player={player} canRevealEmail={canRevealEmail} />)
+            players.data.players.map((player) => (
+              <AdminPlayerRow key={player.user_id} player={player} canRevealEmail={canRevealEmail} expand={expand} showCampaignArt={showCampaignArt} showCharacterArt={showCharacterArt} />
+            ))
           ) : (
             <p className='px-2 py-3 text-sm text-p1-muted'>No players match.</p>
           )}
@@ -102,6 +135,28 @@ function AdminPlayers() {
     </div>
   );
 }
+function FilterRadios({ label, value, onChange, options }: { label: string; value: string; onChange: (value: string) => void; options: { value: string; label: string }[] }) {
+  return (
+    <div className='phase1-theme-switch stat-block-layout-switch !h-9 w-full overflow-hidden' role='radiogroup' aria-label={label}>
+      {options.map((option) => {
+        const selected = value === option.value;
+        return (
+          <button
+            key={option.label}
+            type='button'
+            role='radio'
+            aria-checked={selected}
+            className={`min-w-0 flex-1 justify-center truncate px-2${selected ? ' is-active' : ''}`}
+            onClick={() => onChange(option.value)}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function SortHeader({ k, label, sort, direction, onSort, right }: { k: AdminPlayerSort; label: string; sort: AdminPlayerSort | null; direction: 'asc' | 'desc'; onSort: (k: AdminPlayerSort) => void; right?: boolean }) {
   const active = sort === k;
   const Icon = !active ? ArrowUpDown : direction === 'asc' ? ArrowUp : ArrowDown;
@@ -110,7 +165,7 @@ function SortHeader({ k, label, sort, direction, onSort, right }: { k: AdminPlay
       type='button'
       data-testid={`admin-sort-${k}`}
       aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : 'none'}
-      className={`flex items-center gap-1 uppercase tracking-wide hover:text-p1-text${right ? ' justify-end text-right' : ''}${active ? ' text-p1-text' : ''}`}
+      className={`flex w-full items-center gap-1 uppercase tracking-wide hover:text-p1-text${right ? ' justify-end text-right' : ''}${active ? ' text-p1-text' : ''}`}
       onClick={() => onSort(k)}
     >
       {label}

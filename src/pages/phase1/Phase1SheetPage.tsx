@@ -83,6 +83,7 @@ export function Phase1SheetPage() {
   const requestedBuilder = searchParams.get('view') === 'builder';
   const [tab, setTab] = useState<SheetTab>('Skills');
   const [restOpen, setRestOpen] = useState(false);
+  const [resting, setResting] = useState(false);
   const [portraitOpen, setPortraitOpen] = useState(false);
   const [backgroundOpen, setBackgroundOpen] = useState(false);
   const [artworkPreviewOpen, setArtworkPreviewOpen] = useState(false);
@@ -356,11 +357,16 @@ export function Phase1SheetPage() {
     : undefined;
 
   async function rest() {
-    if (!character || !combatant) return;
-    const prepared = await preparePhase1Entity(combatant as Phase1EntityCombatant);
-    const next = handleRest(prepared.storeId, character);
-    if (next) persist(next as Character);
+    if (!character || !combatant || resting) return;
     setRestOpen(false);
+    setResting(true);
+    try {
+      const prepared = await preparePhase1Entity(combatant as Phase1EntityCombatant);
+      const next = handleRest(prepared.storeId, character);
+      if (next) persist(next as Character);
+    } finally {
+      setResting(false);
+    }
   }
 
   function toggleMode(name: string) {
@@ -415,7 +421,7 @@ export function Phase1SheetPage() {
 
   const sheetActions = (
     <>
-      {canEdit && <button type='button' className='toolbar-button toolbar-button-compact' onClick={() => setRestOpen(true)}><RotateCcw size={13} /> Rest</button>}
+            {canEdit && <button type='button' className='toolbar-button toolbar-button-compact' disabled={resting} onClick={() => setRestOpen(true)}><RotateCcw size={13} /> {resting ? 'Resting…' : 'Rest'}</button>}
       <div className='toolbar-button toolbar-button-compact'>
         <Star size={13} />
         Hero
@@ -624,8 +630,8 @@ export function Phase1SheetPage() {
             <h2 className='text-lg font-semibold'>Rest?</h2>
             <p className='mt-2 text-sm leading-6 text-p1-muted'>You will regain some HP (Con. mod × level), reset spell slots and focus points, and you may recover from or improve certain conditions.</p>
             <div className='mt-4 flex justify-end gap-2'>
-              <button className='toolbar-button' onClick={() => setRestOpen(false)}>Cancel</button>
-              <button className='toolbar-button text-p1-accent-ink' style={{ background: 'var(--p1-accent)', color: 'var(--p1-accent-ink)', borderColor: 'var(--p1-accent)' }} onClick={rest}><HeartPulse size={14} /> Rest</button>
+              <button type='button' className='toolbar-button' onClick={() => setRestOpen(false)}>Cancel</button>
+              <button type='button' className='toolbar-button text-p1-accent-ink' disabled={resting} style={{ background: 'var(--p1-accent)', color: 'var(--p1-accent-ink)', borderColor: 'var(--p1-accent)' }} onClick={rest}><HeartPulse size={14} /> Rest</button>
             </div>
           </section>
         </div>

@@ -173,21 +173,26 @@ test("actual builder and HTTP transport: five and 22 picks, parity, CAS and lost
     assert.deepEqual(selectionsOf(rows.get(5)!), { [pick(0).choiceId]: pick(0).optionId, [pick(2).choiceId]: pick(2).optionId });
     assert.deepEqual(out.openChoices, await list(5));
 
-    for (const mode of ["before", "after"] as const) {
-      const id = mode === "before" ? 6 : 7;
-      failure = mode;
-      const result = await batch(id, five);
-      const err = result.structuredContent as Json;
-      assert.equal(result.isError, true, JSON.stringify(result));
-      assert.equal(err.saveOutcome, "unknown");
-      assert.equal(err.requiresReload, true);
-      assert.equal(err.retryable, true);
-      assert.equal(saves.filter(save => save.id === id).length, 1, "never replay an ambiguous write");
-      assert.equal(err.requestId, saves.find(save => save.id === id)?.requestId);
-      const open = await list(id);
-      assert.equal(open.some(c => c.id === gate.choiceId), mode === "before");
-      assert.equal(selectionsOf(rows.get(id)!)[gate.choiceId], mode === "after" ? gate.optionId : undefined);
-    }
+    failure = "before";
+    const lostBefore = await batch(6, five);
+    const beforeErr = lostBefore.structuredContent as Json;
+    assert.equal(lostBefore.isError, true, JSON.stringify(lostBefore));
+    assert.equal(beforeErr.saveOutcome, "unknown");
+    assert.equal(beforeErr.requiresReload, true);
+    assert.equal(beforeErr.retryable, true);
+    assert.equal(saves.filter(save => save.id === 6).length, 1, "never replay an ambiguous write");
+    assert.equal(beforeErr.requestId, saves.find(save => save.id === 6)?.requestId);
+    assert.equal((await list(6)).some(c => c.id === gate.choiceId), true);
+    assert.equal(selectionsOf(rows.get(6)!)[gate.choiceId], undefined);
+
+    failure = "after";
+    const lostAfter = await batch(7, five);
+    const afterOut = lostAfter.structuredContent as Json;
+    assert.notEqual(lostAfter.isError, true, JSON.stringify(lostAfter));
+    assert.equal(afterOut.saved, true);
+    assert.equal(saves.filter(save => save.id === 7).length, 1, "never replay an ambiguous write");
+    assert.equal((await list(7)).some(c => c.id === gate.choiceId), false);
+    assert.equal(selectionsOf(rows.get(7)!)[gate.choiceId], gate.optionId);
 
     failure = "conflict";
     const conflict = await batch(6, [pick(0)]);

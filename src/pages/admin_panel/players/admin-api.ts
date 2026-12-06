@@ -38,6 +38,7 @@ export interface AdminCharacterSummary {
   class: string | null;
   class_2: string | null;
   image_url: string | null;
+  background_image_url: string | null;
 }
 
 export interface AdminCharacterDetail {
@@ -138,6 +139,8 @@ export async function unlockAdmin(password: string): Promise<void> {
 
 export type AdminPlayerSort = 'name' | 'email' | 'login' | 'tier' | 'pcs' | 'campaigns' | 'last_login';
 
+export type AdminExpand = 'campaigns' | 'characters';
+
 export function useAdminPlayers(params: { page: number; pageSize: number; query: string; tier: string | null; provider: string | null; sort: AdminPlayerSort | null; direction: 'asc' | 'desc' }) {
   return useQuery({
     queryKey: ['admin-list-players', params],
@@ -160,6 +163,28 @@ export function useAdminPlayerCharacters(userId: string, enabled: boolean) {
     queryKey: ['admin-get-player-characters', userId],
     enabled,
     queryFn: () => adminRequest<AdminCharacterSummary[]>('admin-get-player-characters', { user_id: userId }),
+  });
+}
+
+export interface AdminCampaignSummary {
+  id: number;
+  user_id: string;
+  name: string;
+  description: string | null;
+  created_at: string;
+  image_url: string | null;
+  image_focus_y: number | string | null;
+  join_key: string | null;
+  player_count: number;
+  characters: AdminCharacterSummary[];
+}
+
+/** Campaigns this player owns (`campaign.user_id`), including the join key and assigned characters. */
+export function useAdminPlayerCampaigns(userId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['admin-get-player-campaigns', userId],
+    enabled,
+    queryFn: () => adminRequest<AdminCampaignSummary[]>('admin-get-player-campaigns', { user_id: userId }),
   });
 }
 

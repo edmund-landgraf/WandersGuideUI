@@ -7,11 +7,11 @@ import {
   Stack,
   Title,
   useMantineTheme,
-  Divider,
   TextInput,
   Anchor,
   Text,
   PasswordInput,
+  Tabs,
 } from '@mantine/core';
 import GoogleIcon from '../assets/images/google-icon.png';
 import DicordIcon from '../assets/images/discord-icon.png';
@@ -114,80 +114,92 @@ export function Component() {
         <Title order={5} pb={0} ta='center' c='gray'>
           Sign in to continue
         </Title>
-        <Stack gap={10}>
-          <Button
-            color='dark'
-            leftSection={<Image radius='md' h={20} src={GoogleIcon} alt='Google Icon' />}
-            onClick={() => {
-              void signInWithOAuthProvider('google');
-            }}
-          >
-            Sign in with Google
-          </Button>
-          <Button
-            color='dark'
-            leftSection={<Image radius='md' h={15} src={DicordIcon} alt='Dicord Icon' />}
-            onClick={() => {
-              void signInWithOAuthProvider('discord');
-            }}
-          >
-            Sign in with Discord
-          </Button>
-          <Button
-            color='dark'
-            leftSection={<Image radius='md' h={20} src={GitHubIcon} alt='GitHub Icon' />}
-            onClick={() => {
-              void signInWithOAuthProvider('github');
-            }}
-          >
-            Sign in with GitHub
-          </Button>
-        </Stack>
-        <Divider color='gray.7' />
-        <Stack gap={10}>
-          <Stack gap={0}>
-            <TextInput
-              name='email'
-              type='email'
-              autoComplete='username'
-              label='Email address'
-              placeholder='Your email address'
-              value={email}
-              onChange={(e) => setEmail(e.currentTarget.value)}
-            />
-            <PasswordInput
-              name='password'
-              autoComplete='current-password'
-              label='Password'
-              placeholder='Your password'
-              value={password}
-              onChange={(e) => setPassword(e.currentTarget.value)}
-            />
-          </Stack>
-          <Button
-            type='submit'
-            color='dark'
-            leftSection={<IconMail size={20} color='#6e7173' />}
-          >
-            Sign in with Email
-          </Button>
-          {error && (
-            <Text c='red' ta='center' size='sm'>
-              {error}
-            </Text>
-          )}
-          {message && (
-            <Text c='blue' ta='center' size='sm'>
-              {message}
-            </Text>
-          )}
-          <Anchor underline='always' onClick={() => changePageType('forgot-password')} c='dimmed' ta='center' size='sm'>
-            Forgot your password?
-          </Anchor>
-          <Anchor underline='always' onClick={() => changePageType('register')} c='dimmed' ta='center' size='sm'>
-            Don't have an account? Sign up
-          </Anchor>
-        </Stack>
+        <Tabs defaultValue='email' variant='pills' color='gray'>
+          <Tabs.List grow>
+            <Tabs.Tab value='email'>Email</Tabs.Tab>
+            <Tabs.Tab value='oauth'>OAuth</Tabs.Tab>
+          </Tabs.List>
+          <Tabs.Panel value='oauth' pt='md'>
+            <Stack gap={10}>
+              <Button
+                type='button'
+                color='dark'
+                leftSection={<Image radius='md' h={20} src={GoogleIcon} alt='Google Icon' />}
+                onClick={() => {
+                  void signInWithOAuthProvider('google');
+                }}
+              >
+                Sign in with Google
+              </Button>
+              <Button
+                type='button'
+                color='dark'
+                leftSection={<Image radius='md' h={15} src={DicordIcon} alt='Dicord Icon' />}
+                onClick={() => {
+                  void signInWithOAuthProvider('discord');
+                }}
+              >
+                Sign in with Discord
+              </Button>
+              <Button
+                type='button'
+                color='dark'
+                leftSection={<Image radius='md' h={20} src={GitHubIcon} alt='GitHub Icon' />}
+                onClick={() => {
+                  void signInWithOAuthProvider('github');
+                }}
+              >
+                Sign in with GitHub
+              </Button>
+            </Stack>
+          </Tabs.Panel>
+          <Tabs.Panel value='email' pt='md'>
+            <Stack gap={10}>
+              <Stack gap={0}>
+                <TextInput
+                  name='email'
+                  type='email'
+                  autoComplete='username'
+                  label='Email address'
+                  placeholder='Your email address'
+                  value={email}
+                  onChange={(e) => setEmail(e.currentTarget.value)}
+                />
+                <PasswordInput
+                  name='password'
+                  autoComplete='current-password'
+                  label='Password'
+                  placeholder='Your password'
+                  value={password}
+                  onChange={(e) => setPassword(e.currentTarget.value)}
+                />
+              </Stack>
+              <Button
+                type='submit'
+                color='dark'
+                leftSection={<IconMail size={20} color='#6e7173' />}
+              >
+                Sign in with Email
+              </Button>
+            </Stack>
+          </Tabs.Panel>
+        </Tabs>
+        {error && (
+          <Text c='red' ta='center' size='sm'>
+            {error}
+          </Text>
+        )}
+        {message && (
+          <Text c='blue' ta='center' size='sm'>
+            {message}
+          </Text>
+        )}
+        <Anchor underline='always' onClick={() => changePageType('forgot-password')} c='dimmed' ta='center' size='sm'>
+          Forgot your password?
+        </Anchor>
+        <Anchor underline='always' onClick={() => changePageType('register')} c='dimmed' ta='center' size='sm'>
+          Don't have an account? Sign up
+        </Anchor>
       </Stack>
       </form>
     );
