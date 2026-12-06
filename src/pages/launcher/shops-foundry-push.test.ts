@@ -39,6 +39,12 @@ describe('ambaApiOrigin', () => {
 
   it('uses loopback AMBA when the page is local and unset', () => {
     expect(ambaApiOrigin({}, { hostname: 'localhost' })).toBe(LOCAL_AMBA_ORIGIN);
+    expect(ambaApiOrigin({}, { hostname: '127.0.0.1' })).toBe(LOCAL_AMBA_ORIGIN);
+  });
+
+  it('lets VITE_AMBA_ORIGIN switch a local page to production and a deployed page to local', () => {
+    expect(ambaApiOrigin({ VITE_AMBA_ORIGIN: DEFAULT_AMBA_ORIGIN }, { hostname: 'localhost' })).toBe(DEFAULT_AMBA_ORIGIN);
+    expect(ambaApiOrigin({ VITE_AMBA_ORIGIN: LOCAL_AMBA_ORIGIN }, { hostname: 'wgui.wandersguide.site' })).toBe(LOCAL_AMBA_ORIGIN);
   });
 
   it('honors VITE_AMBA_ORIGIN without trailing /api', () => {

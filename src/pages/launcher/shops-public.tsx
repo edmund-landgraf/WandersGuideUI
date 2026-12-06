@@ -517,6 +517,154 @@ function ShopDescription({ text, homebrew }: { text: string; homebrew: boolean }
   );
 }
 
+type FoundryStockLine = { id?: number; name: string; quantity?: number };
+
+/** Export always; Push only when this viewer may talk to their paired Foundry world. */
+function ShopFoundryExport({
+  allowFoundryPush,
+  loadPayload,
+}: {
+  allowFoundryPush: boolean;
+  loadPayload: () => { title: string; stock: FoundryStockLine[] };
+}) {
+  const [foundryNote, setFoundryNote] = useState('');
+  const [foundryCustomOnUnmatched, setFoundryCustomOnUnmatched] = useState(false);
+  const [foundryDraft, setFoundryDraft] = useState<{
+    title: string;
+    stock: FoundryStockLine[];
+    when: Date;
+    lookup: ShopFoundryLookup | null;
+  } | null>(null);
+  const [foundryCopied, setFoundryCopied] = useState(false);
+  const [foundryPushing, setFoundryPushing] = useState(false);
+  const [foundryPushNote, setFoundryPushNote] = useState('');
+  const [foundryPushFailed, setFoundryPushFailed] = useState(false);
+  const foundryPushAbort = useRef<AbortController | null>(null);
+  const foundryScriptRef = useRef<HTMLTextAreaElement>(null);
+  const closeFoundryDialog = () => {
+    foundryPushAbort.current?.abort();
+    foundryPushAbort.current = null;
+    setFoundryDraft(null);
+  };
+  const openFoundry = async () => {
+    setFoundryCopied(false);
+    setFoundryPushNote('');
+    setFoundryPushFailed(false);
+    setFoundryNote('');
+    setFoundryCustomOnUnmatched(false);
+    const lookup = await loadShopFoundryLookup();
+    const payload = loadPayload();
+    setFoundryDraft({ ...payload, when: new Date(), lookup });
+  };
+  const foundryManifest = foundryDraft
+    ? shopStockFoundryManifest(foundryDraft.title, foundryDraft.stock, foundryDraft.when, foundryDraft.lookup, foundryNote, { customOnUnmatched: foundryCustomOnUnmatched })
+    : null;
+  const foundryScript = foundryManifest ? JSON.stringify(foundryManifest, null, 2) : null;
+  const pushFoundry = async () => {
+    if (!foundryManifest) return;
+    foundryPushAbort.current?.abort();
+    const abort = new AbortController();
+    foundryPushAbort.current = abort;
+    setFoundryPushing(true);
+    setFoundryPushNote('');
+    setFoundryPushFailed(false);
+    try {
+      const status = await pushShopManifestToFoundry(foundryManifest, {
+        signal: abort.signal,
+        onStatus: (progress) => {
+          if (!abort.signal.aborted) setFoundryPushNote(formatShopPushResult(progress));
+        },
+      });
+      setFoundryPushNote(formatShopPushResult(status, shopManifestSkipped(foundryManifest)));
+      setFoundryPushFailed(shopPushResultFailed(status));
+    } catch (cause) {
+      if (abort.signal.aborted) return;
+      setFoundryPushNote(cause instanceof Error ? cause.message : 'Could not push to Foundry.');
+      setFoundryPushFailed(true);
+    } finally {
+      if (foundryPushAbort.current === abort) foundryPushAbort.current = null;
+      setFoundryPushing(false);
+    }
+  };
+  return (
+    <>
+      <button className='underline underline-offset-2' type='button' onClick={() => void openFoundry()}>
+        Export to Foundry
+      </button>
+      {allowFoundryPush ? (
+        <button className='underline underline-offset-2 disabled:opacity-50' type='button' disabled={foundryPushing} onClick={() => void openFoundry()}>
+          Push to Foundry
+        </button>
+      ) : null}
+      {foundryScript !== null && (
+        <div className='fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6'>
+          <div className='flex max-h-full w-full max-w-2xl flex-col gap-3 rounded-lg bg-[#1c1917] p-4 text-stone-100 ring-1 ring-white/15'>
+            <div className='flex items-center justify-between gap-3'>
+              <p className='text-sm'>Foundry import script</p>
+              <button className='underline underline-offset-2' type='button' onClick={closeFoundryDialog}>Close</button>
+            </div>
+            <p className='text-sm text-stone-300'>Copy this and paste it into Foundry’s Import AMBA manifest dialog{allowFoundryPush ? ', or Push to send it straight to your paired Foundry world' : ''}.</p>
+            <label className='grid gap-1 text-sm text-stone-300'>
+              Optional note
+              <input
+                className='rounded-lg bg-black/40 px-3 py-2 text-stone-100 ring-1 ring-white/15'
+                value={foundryNote}
+                placeholder='Appended to the folder name'
+                onChange={(event) => {
+                  setFoundryCopied(false);
+                  setFoundryNote(event.target.value);
+                }}
+              />
+            </label>
+            <label className='flex items-center gap-2 text-sm text-stone-300'>
+              <input
+                type='checkbox'
+                checked={foundryCustomOnUnmatched}
+                onChange={(event) => {
+                  setFoundryCopied(false);
+                  setFoundryCustomOnUnmatched(event.target.checked);
+                }}
+              />
+              Make custom items for unmatched lines
+            </label>
+            <textarea
+              ref={foundryScriptRef}
+              className='min-h-64 w-full flex-1 resize-y rounded-lg bg-black/40 px-3 py-2 font-mono text-xs text-stone-100 ring-1 ring-white/15'
+              readOnly
+              value={foundryScript}
+            />
+            <div className='flex flex-wrap items-center gap-3'>
+              <button
+                className='self-start rounded-lg bg-stone-100 px-4 py-2 text-sm text-stone-900'
+                type='button'
+                onClick={() => {
+                  void navigator.clipboard.writeText(foundryScript).then(() => setFoundryCopied(true)).catch(() => {
+                    foundryScriptRef.current?.focus();
+                    foundryScriptRef.current?.select();
+                  });
+                }}
+              >
+                {foundryCopied ? 'Copied' : 'Copy'}
+              </button>
+              {allowFoundryPush ? (
+                <button
+                  className='self-start rounded-lg bg-amber-200 px-4 py-2 text-sm text-stone-900 disabled:opacity-50'
+                  type='button'
+                  disabled={foundryPushing}
+                  onClick={() => void pushFoundry()}
+                >
+                  {foundryPushing ? 'Pushing…' : 'Push to Foundry'}
+                </button>
+              ) : null}
+            </div>
+            {foundryPushNote && <p className={`text-sm ${foundryPushFailed ? 'text-red-300' : 'text-stone-300'}`}>{foundryPushNote}</p>}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function ShopDocument({
   cartKey,
   name,
@@ -579,20 +727,6 @@ export function ShopDocument({
   const [query, setQuery] = useState('');
   const [useGroupings, setUseGroupings] = useState(readGroupingsPreference);
   const [inGp, setInGp] = useState(() => readFlag(IN_GP_SESSION_KEY, false));
-  const [foundryNote, setFoundryNote] = useState('');
-  const [foundryCustomOnUnmatched, setFoundryCustomOnUnmatched] = useState(false);
-  const [foundryDraft, setFoundryDraft] = useState<{
-    title: string;
-    stock: { id?: number; name: string; quantity?: number }[];
-    when: Date;
-    lookup: ShopFoundryLookup | null;
-  } | null>(null);
-  const [foundryCopied, setFoundryCopied] = useState(false);
-  const [foundryPushing, setFoundryPushing] = useState(false);
-  const [foundryPushNote, setFoundryPushNote] = useState('');
-  const [foundryPushFailed, setFoundryPushFailed] = useState(false);
-  const foundryPushAbort = useRef<AbortController | null>(null);
-  const foundryScriptRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!linked.some((row) => !row.shelf && (row.group === 'AON' || row.group === 'FOUNDRY'))) return;
     let cancelled = false;
@@ -655,19 +789,8 @@ export function ShopDocument({
     <StockTable stock={rows} homebrew={homebrew} inGp={inGp} shopId={cartKey} cart={cart} onAdd={addRow} onRemove={removeKey} />
   );
   const strip = <ShopCartStrip homebrew={homebrew} cart={cart} onRemove={removeKey} onClear={() => saveCart([])} />;
-  const closeFoundryDialog = () => {
-    foundryPushAbort.current?.abort();
-    foundryPushAbort.current = null;
-    setFoundryDraft(null);
-  };
-  const openFoundry = async () => {
-    setFoundryCopied(false);
-    setFoundryPushNote('');
-    setFoundryPushFailed(false);
-    setFoundryNote('');
-    setFoundryCustomOnUnmatched(false);
-    const lookup = await loadShopFoundryLookup();
-    const fromStock = foundryPushUsesShopStock
+  const foundryPayload = () => (
+    foundryPushUsesShopStock
       ? {
           title: name,
           stock: linked.map((row) => ({ id: row.id, name: row.name, quantity: row.quantity ?? 1 })),
@@ -675,43 +798,8 @@ export function ShopDocument({
       : {
           title: cart.length > 0 ? cartFoundryTitle(cart, folder?.name) : name,
           stock: cart.map((line) => ({ id: line.id, name: line.name, quantity: line.qty })),
-        };
-    setFoundryDraft({
-      ...fromStock,
-      when: new Date(),
-      lookup,
-    });
-  };
-  const foundryManifest = foundryDraft
-    ? shopStockFoundryManifest(foundryDraft.title, foundryDraft.stock, foundryDraft.when, foundryDraft.lookup, foundryNote, { customOnUnmatched: foundryCustomOnUnmatched })
-    : null;
-  const foundryScript = foundryManifest ? JSON.stringify(foundryManifest, null, 2) : null;
-  const pushFoundry = async () => {
-    if (!foundryManifest) return;
-    foundryPushAbort.current?.abort();
-    const abort = new AbortController();
-    foundryPushAbort.current = abort;
-    setFoundryPushing(true);
-    setFoundryPushNote('');
-    setFoundryPushFailed(false);
-    try {
-      const status = await pushShopManifestToFoundry(foundryManifest, {
-        signal: abort.signal,
-        onStatus: (progress) => {
-          if (!abort.signal.aborted) setFoundryPushNote(formatShopPushResult(progress));
-        },
-      });
-      setFoundryPushNote(formatShopPushResult(status, shopManifestSkipped(foundryManifest)));
-      setFoundryPushFailed(shopPushResultFailed(status));
-    } catch (cause) {
-      if (abort.signal.aborted) return;
-      setFoundryPushNote(cause instanceof Error ? cause.message : 'Could not push to Foundry.');
-      setFoundryPushFailed(true);
-    } finally {
-      if (foundryPushAbort.current === abort) foundryPushAbort.current = null;
-      setFoundryPushing(false);
-    }
-  };
+        }
+  );
   const toggles = (
     <div className='flex flex-wrap items-center justify-end gap-4'>
       <StockTitleSearch value={query} onChange={setQuery} homebrew={homebrew} />
@@ -727,79 +815,7 @@ export function ShopDocument({
           setInGp(value);
         }}
       />
-      <button className='underline underline-offset-2' type='button' onClick={() => void openFoundry()}>
-        Export to Foundry
-      </button>
-      {allowFoundryPush ? (
-        <button className='underline underline-offset-2 disabled:opacity-50' type='button' disabled={foundryPushing} onClick={() => void openFoundry()}>
-          Push to Foundry
-        </button>
-      ) : null}
-    </div>
-  );
-  const foundryDialog = foundryScript !== null && (
-    <div className='fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6'>
-      <div className='flex max-h-full w-full max-w-2xl flex-col gap-3 rounded-lg bg-[#1c1917] p-4 text-stone-100 ring-1 ring-white/15'>
-        <div className='flex items-center justify-between gap-3'>
-          <p className='text-sm'>Foundry import script</p>
-          <button className='underline underline-offset-2' type='button' onClick={closeFoundryDialog}>Close</button>
-        </div>
-        <p className='text-sm text-stone-300'>Copy this and paste it into Foundry’s Import AMBA manifest dialog{allowFoundryPush ? ', or Push to send it straight to your paired Foundry world' : ''}.</p>
-        <label className='grid gap-1 text-sm text-stone-300'>
-          Optional note
-          <input
-            className='rounded-lg bg-black/40 px-3 py-2 text-stone-100 ring-1 ring-white/15'
-            value={foundryNote}
-            placeholder='Appended to the folder name'
-            onChange={(event) => {
-              setFoundryCopied(false);
-              setFoundryNote(event.target.value);
-            }}
-          />
-        </label>
-        <label className='flex items-center gap-2 text-sm text-stone-300'>
-          <input
-            type='checkbox'
-            checked={foundryCustomOnUnmatched}
-            onChange={(event) => {
-              setFoundryCopied(false);
-              setFoundryCustomOnUnmatched(event.target.checked);
-            }}
-          />
-          Make custom items for unmatched lines
-        </label>
-        <textarea
-          ref={foundryScriptRef}
-          className='min-h-64 w-full flex-1 resize-y rounded-lg bg-black/40 px-3 py-2 font-mono text-xs text-stone-100 ring-1 ring-white/15'
-          readOnly
-          value={foundryScript}
-        />
-        <div className='flex flex-wrap items-center gap-3'>
-          <button
-            className='self-start rounded-lg bg-stone-100 px-4 py-2 text-sm text-stone-900'
-            type='button'
-            onClick={() => {
-              void navigator.clipboard.writeText(foundryScript).then(() => setFoundryCopied(true)).catch(() => {
-                foundryScriptRef.current?.focus();
-                foundryScriptRef.current?.select();
-              });
-            }}
-          >
-            {foundryCopied ? 'Copied' : 'Copy'}
-          </button>
-          {allowFoundryPush ? (
-            <button
-              className='self-start rounded-lg bg-amber-200 px-4 py-2 text-sm text-stone-900 disabled:opacity-50'
-              type='button'
-              disabled={foundryPushing}
-              onClick={() => void pushFoundry()}
-            >
-              {foundryPushing ? 'Pushing…' : 'Push to Foundry'}
-            </button>
-          ) : null}
-        </div>
-        {foundryPushNote && <p className={`text-sm ${foundryPushFailed ? 'text-red-300' : 'text-stone-300'}`}>{foundryPushNote}</p>}
-      </div>
+      <ShopFoundryExport allowFoundryPush={allowFoundryPush} loadPayload={foundryPayload} />
     </div>
   );
 
@@ -842,7 +858,6 @@ export function ShopDocument({
             </article>
           </div>
         </main>
-        {foundryDialog}
       </div>
     );
   }
@@ -890,7 +905,6 @@ export function ShopDocument({
           </div>
         </section>
       </main>
-      {foundryDialog}
     </div>
   );
 }
@@ -1226,7 +1240,21 @@ export function ShopFolderDirectory({ id }: { id: string }) {
     </table>
   );
   const note = `${rows.length} shop${rows.length === 1 ? '' : 's'}. This page follows the folder.`;
-  const searchBox = <StockTitleSearch value={query} onChange={setQuery} homebrew={homebrew} />;
+  const foundry = (
+    <ShopFoundryExport
+      allowFoundryPush={page.audience === 'owner'}
+      loadPayload={() => ({
+        title: cart.length > 0 ? cartFoundryTitle(cart, page.name) : page.name,
+        stock: cart.map((line) => ({ id: line.id, name: line.name, quantity: line.qty })),
+      })}
+    />
+  );
+  const searchBox = (
+    <div className='flex flex-wrap items-center justify-end gap-4'>
+      <StockTitleSearch value={query} onChange={setQuery} homebrew={homebrew} />
+      {foundry}
+    </div>
+  );
   const cartStrip = cart.length > 0 ? <ShopCartStrip homebrew={homebrew} cart={cart} onRemove={removeKey} onClear={() => saveCart([])} /> : null;
 
   if (homebrew) {

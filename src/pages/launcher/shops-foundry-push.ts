@@ -1,6 +1,7 @@
 /**
  * Production AMBA API. amba.wandersguide.site serves only the AMBA web app (its /api
- * answers with index.html), so pushes go here. Override with VITE_AMBA_ORIGIN.
+ * answers with index.html), so a deployed page pushes here. A local page pushes to
+ * local AMBA. Set VITE_AMBA_ORIGIN to switch either way.
  * The call is cross-site, so WGUI authenticates with its Supabase session JWT
  * (Authorization: Bearer) instead of relying on a third-party AMBA cookie.
  */
@@ -48,9 +49,7 @@ export function ambaApiOrigin(
 ) {
   const configured = env.VITE_AMBA_ORIGIN?.trim() || env.VITE_AMBA_API_ORIGIN?.trim();
   if (configured) return normalizeAmbaOrigin(configured);
-  if (location && isLoopbackHost(location.hostname)) {
-    return LOCAL_AMBA_ORIGIN;
-  }
+  if (location && isLoopbackHost(location.hostname)) return LOCAL_AMBA_ORIGIN;
   return DEFAULT_AMBA_ORIGIN;
 }
 

@@ -169,6 +169,7 @@ export function ShopsLibrary() {
               }}
             />
             <div className='overflow-x-auto rounded-lg bg-white/5 ring-1 ring-white/20'>
+              <p className='px-2 pt-2 pb-1 text-xs uppercase tracking-wide text-muted-foreground'>Shops</p>
               <table className='w-full text-left text-xs leading-tight'>
                 <thead className='text-muted-foreground'>
                   <tr>
@@ -360,7 +361,7 @@ function FolderTree({
     ...folders.map((folder) => ({ id: folder.id, name: folder.name, node: folder })),
   ];
   return (
-    <div className='max-w-md rounded-xl bg-white/5 p-3 ring-1 ring-white/20'>
+    <div className='w-full rounded-xl bg-white/5 p-3 ring-1 ring-white/20'>
       <p className='px-2 pb-2 text-xs uppercase tracking-wide text-muted-foreground'>Folders</p>
       <ul className='grid gap-1'>
         {branches.map((branch) => {

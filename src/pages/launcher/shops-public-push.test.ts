@@ -2,12 +2,14 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShopStockRow } from './shops-syndicate';
-import { ShopDocument } from './shops-public';
+import { ShopDocument, ShopFolderDirectory } from './shops-public';
 
+const listOwnedMock = vi.hoisted(() => vi.fn(async () => [] as unknown[]));
+const readPublicFolderMock = vi.hoisted(() => vi.fn(async () => null as unknown));
 vi.mock('../../syndication/store', () => ({
-  listOwned: async () => [],
+  listOwned: listOwnedMock,
   readPublic: async () => null,
-  readPublicFolder: async () => null,
+  readPublicFolder: readPublicFolderMock,
 }));
 vi.mock('@content/content-store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@content/content-store')>();
@@ -64,6 +66,10 @@ describe('ShopDocument Foundry push visibility', () => {
       root.unmount();
     });
     host.remove();
+    listOwnedMock.mockReset();
+    listOwnedMock.mockResolvedValue([]);
+    readPublicFolderMock.mockReset();
+    readPublicFolderMock.mockResolvedValue(null);
   });
 
   async function renderShop(allowFoundryPush = false) {
@@ -140,5 +146,75 @@ describe('ShopDocument Foundry push visibility', () => {
     await openDialogAndPush();
     expect(host.textContent).toContain('AMBA lost this push');
     expect(host.querySelector('p.text-red-300')).not.toBeNull();
+  });
+});
+
+describe('folder directory Foundry actions', () => {
+  let root: Root;
+  let host: HTMLDivElement;
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    listOwnedMock.mockReset();
+  });
+
+  afterEach(() => {
+    act(() => {
+      root.unmount();
+    });
+    host.remove();
+  });
+
+  const folderRows = [
+    {
+      id: 'kerse',
+      user_id: 'owner',
+      content_kind: 'shop',
+      kind: 'folder',
+      name: 'Kerse',
+      parent_id: null,
+      draft: null,
+      published: true,
+      public_token: null,
+      snapshot: null,
+      published_at: null,
+    },
+  ];
+
+  async function renderFolder() {
+    listOwnedMock.mockResolvedValue(folderRows);
+    await act(async () => {
+      root.render(createElement(ShopFolderDirectory, { id: 'kerse' }));
+    });
+    await act(async () => undefined);
+  }
+
+  it('shows Export and Push for the folder owner', async () => {
+    await renderFolder();
+    const text = host.textContent ?? '';
+    expect(text).toContain('Export to Foundry');
+    expect(text).toContain('Push to Foundry');
+  });
+
+  it('keeps Export and hides Push on a public folder page', async () => {
+    listOwnedMock.mockResolvedValue([]);
+    readPublicFolderMock.mockResolvedValue([{
+      id: 'arena',
+      name: "Fighters' Exchange",
+      public_token: 'tok',
+      snapshot: { stock: [] },
+      published_at: null,
+      parent_id: 'kerse',
+      folder_name: 'Kerse',
+    }]);
+    await act(async () => {
+      root.render(createElement(ShopFolderDirectory, { id: 'kerse' }));
+    });
+    await act(async () => undefined);
+    const text = host.textContent ?? '';
+    expect(text).toContain('Export to Foundry');
+    expect(text).not.toContain('Push to Foundry');
   });
 });
