@@ -24,5 +24,6 @@
     "types": ["cypress", "node"]
   },
   "include": ["src", "cypress"],
+  "exclude": ["src/**/*.test.ts"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }
