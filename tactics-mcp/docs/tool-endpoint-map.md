@@ -47,7 +47,8 @@ These eight tools are on the same `wgui-mcp` process. They post to the stock Wan
 | `get_character_row` | `find-character` |
 | `set_books` | `update-character` `content_sources.enabled` |
 | `list_options` | `find-class`, `find-ancestry`, `find-background`, `find-language`, and the other `find-*` kinds, with the character's enabled book ids |
-| `set_identity` | `update-character` `details` plus cleared child selections |
+| `set_identity` | `update-character` `details` plus cleared child selections (`class_2` requires `variants.dual_class`) |
+| `set_variant` | `update-character` `variants`; off also clears `details.class_2`, `class_archetype_2`, and `class-2_` selections |
 | `list_open_choices` | Operation results already computed for the character. No new function. |
 | `choose` | `update-character` `operation_data.selections` |
 | `choose_many` | one `find-character`, one `update-character` `operation_data.selections` for the whole batch; may retry `find-character` once on transient transport failure and may call `find-character` again to confirm a save when the update response is ambiguous (no write replay) |

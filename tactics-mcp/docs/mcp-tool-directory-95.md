@@ -4,7 +4,7 @@ The filename keeps the old "95" count. This file is the current catalog. The cou
 
 Checked Nov 30, 2026 against `READ_TOOLS` / `WRITE_TOOLS` in `src/server.ts`.
 
-**119 tools: 50 require `read`, 69 require `write`.** `tools/list` returns every tool for any token; scope is enforced at call time. The 20 encounter tools marked **GM** require `view: "gm"`. Groups: campaign / encounter / combat (27), character (30), homebrew `wgui_ext_hb_*` (30), shops (18), campaign/encounter writes (10), plus the remaining campaign tools in the first section. Supersedes [mcp-tool-directory.md](./mcp-tool-directory.md) (61 tools, Oct 27). See [adr-oauth.md](./adr-oauth.md).
+**120 tools: 50 require `read`, 70 require `write`.** `tools/list` returns every tool for any token; scope is enforced at call time. The 20 encounter tools marked **GM** require `view: "gm"`. Groups: campaign / encounter / combat (27), character (31), homebrew `wgui_ext_hb_*` (30), shops (18), campaign/encounter writes (10), plus the remaining campaign tools in the first section. Supersedes [mcp-tool-directory.md](./mcp-tool-directory.md) (61 tools, Oct 27). See [adr-oauth.md](./adr-oauth.md).
 
 Common encounter params: `campaignId`, `encounterId`, and for per-combatant tools `combatantId`.
 
@@ -62,7 +62,8 @@ Common encounter params: `campaignId`, `encounterId`, and for per-combatant tool
 | `list_spell_options` | read | Legal spells for one casting source | `characterId` |
 | `choose` | write | Sets one option in a selection key, reruns operations | `characterId`, `choiceId`, `optionId` |
 | `choose_many` | write | Batch `choose`: ordered picks, validated like `choose`, one read and one save; returns per-pick results and remaining open choices. Batch the picks you can decide now; a new batch when picks depend on the last one (about 5-7 for level 5). Transient `find-character` transport errors retry once; an ambiguous `update-character` response triggers one owner-scoped read-back that can return `saved: true` without replaying the write; unconfirmed saves still need `list_open_choices` before retry. Added after this directory was generated (tool 96) | `characterId`, `picks[{choiceId, optionId}]` (1-50), `atomic?` |
-| `set_identity` | write | Sets ancestry, background, or class | `characterId`, `slot`, `optionId` |
+| `set_identity` | write | Sets ancestry, background, class, or class_2 | `characterId`, `slot`, `optionId` |
+| `set_variant` | write | Turns dual class on or off; off clears class_2 | `characterId`, `key`, `enabled` |
 | `set_books` | write | Adds/removes enabled content sources | `characterId` |
 | `initialize_character` | write | Sets current HP and focus to the calculated maximum. Without `rest`, skips a character whose `reset_hp` is already false. Owner only | `characterId` (`rest` optional) |
 | `add_spell` | write | Adds a spell to a source; optional `prepare` | `characterId`, `spellId`, `rank` |

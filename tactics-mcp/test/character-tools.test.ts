@@ -138,3 +138,78 @@ test("builder tools create, read, set books, reject an illegal choice, and delet
   setCharacterChoiceRunner(null);
   setCharacterWriteApplier(undefined);
 });
+
+test("dual class requires set_variant, then class_2, and clearing the variant drops class_2", async () => {
+  const calls: { url: string }[] = [];
+  let character: Record<string, unknown> = {
+    id: 103,
+    name: "dual-class",
+    level: 1,
+    updated_at: "2026-12-06T00:00:00.000Z",
+    content_sources: { enabled: [1, 2, 3] },
+    details: {
+      class: { id: 44, name: "Fighter" },
+      class_2: { id: 55, name: "Wizard" },
+      class_archetype_2: { id: 9, name: "School" },
+    },
+    variants: {},
+    operation_data: { selections: { "class-2_feat": "stale", class_feat: "keep" } },
+  };
+  setCharacterWriteApplier(null);
+  setCharacterFetch(async (input, init) => {
+    const url = String(input);
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    calls.push({ url });
+    if (url.endsWith("/find-character")) return jsonResponse({ status: "success", data: character });
+    if (url.endsWith("/find-class")) {
+      const id = body.id === 55 ? 55 : 44;
+      return jsonResponse({ status: "success", data: [{ id, name: id === 55 ? "Wizard" : "Fighter", content_source_id: 1 }] });
+    }
+    if (url.endsWith("/update-character")) {
+      character = { ...character, ...body, updated_at: "2026-12-06T00:01:00.000Z" };
+      return jsonResponse({ status: "success", data: character });
+    }
+    return jsonResponse({ status: "error", message: "unexpected" }, 404);
+  });
+
+  const server = new McpServer({ name: "test", version: "0.0.0" });
+  registerCatalog(server, () => "user-1");
+  const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test", version: "0.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+  const rejected = await client.callTool({ name: "set_identity", arguments: { characterId: 103, slot: "class_2", optionId: 55 } });
+  assert.equal(rejected.isError, true);
+  assert.equal(rejected.structuredContent?.code, "VALIDATION_ERROR");
+  assert.equal(calls.filter((x) => x.url.endsWith("/update-character")).length, 0);
+
+  const enabled = await client.callTool({ name: "set_variant", arguments: { characterId: 103, key: "dual_class", enabled: true } });
+  assert.equal(enabled.isError, undefined);
+  assert.equal(enabled.structuredContent?.dualClass, true);
+
+  const second = await client.callTool({ name: "set_identity", arguments: { characterId: 103, slot: "class_2", optionId: 55 } });
+  assert.equal(second.isError, undefined);
+  assert.equal(second.structuredContent?.className2, "Wizard");
+  assert.equal(second.structuredContent?.className, "Fighter");
+  assert.equal((character.details as { class_archetype_2?: unknown }).class_archetype_2, undefined);
+  assert.equal((character.operation_data as { selections: Record<string, string> }).selections["class-2_feat"], undefined);
+  assert.equal((character.operation_data as { selections: Record<string, string> }).selections.class_feat, "keep");
+
+  character.details = {
+    ...(character.details as Record<string, unknown>),
+    class_2: { id: 55, name: "Wizard" },
+    class_archetype_2: { id: 9, name: "School" },
+  };
+  (character.operation_data as { selections: Record<string, string> }).selections["class-2_feat"] = "stale";
+
+  const disabled = await client.callTool({ name: "set_variant", arguments: { characterId: 103, key: "dual_class", enabled: false } });
+  assert.equal(disabled.isError, undefined);
+  assert.equal(disabled.structuredContent?.dualClass, false);
+  assert.equal(disabled.structuredContent?.className2, null);
+  assert.equal((character.details as { class_2?: unknown }).class_2, undefined);
+  assert.equal((character.details as { class_archetype_2?: unknown }).class_archetype_2, undefined);
+  assert.equal((character.operation_data as { selections: Record<string, string> }).selections["class-2_feat"], undefined);
+
+  setCharacterFetch(null);
+  setCharacterWriteApplier(undefined);
+});

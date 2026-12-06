@@ -99,6 +99,8 @@ export function summary(row: CharacterRow) {
     ancestry: named(details.ancestry),
     background: named(details.background),
     className: named(details.class),
+    className2: named(details.class_2),
+    dualClass: (row.variants as { dual_class?: unknown } | undefined)?.dual_class === true,
     image_url: storedUrl(details.image_url),
     background_image_url: storedUrl(details.background_image_url),
     visibility: (row.options as { is_public?: unknown } | undefined)?.is_public === true ? "public" : "private",
@@ -273,21 +275,60 @@ export function registerCharacterCatalog(server: McpServer, userId: () => string
   );
 
   server.registerTool(
-    "set_identity",
+    "set_variant",
     {
-      title: "Ancestry, background, or class",
-      description: "Writes details.ancestry, details.background, or details.class from a list_options id, clears the child selection keys the builder clears, and reruns character operations.",
+      title: "Character variant",
+      description: "Writes variants.dual_class. When dual_class is turned off, clears details.class_2, details.class_archetype_2, and class-2_ selections, then reruns character operations.",
       annotations: writes,
       inputSchema: {
         characterId: z.number().int(),
-        slot: z.enum(["ancestry", "background", "class"]),
+        key: z.enum(["dual_class"]),
+        enabled: z.boolean(),
+      },
+    },
+    async (args) => {
+      const loaded = await loadRow(userId(), args.characterId);
+      if (!loaded.ok) return fail(loaded);
+      const variants = { ...((loaded.data.variants as Record<string, unknown> | undefined) ?? {}), dual_class: args.enabled };
+      const details = { ...((loaded.data.details as Record<string, unknown> | undefined) ?? {}) };
+      const operation = (loaded.data.operation_data as Record<string, unknown> | undefined) ?? {};
+      let selections = operation.selections;
+      if (!args.enabled) {
+        details.class_2 = undefined;
+        details.class_archetype_2 = undefined;
+        selections = dropSelections(selections, ["class-2_"]);
+      }
+      let drafted: CharacterRow;
+      try {
+        drafted = await applyCharacterWrite({ ...loaded.data, details, variants, operation_data: { ...operation, selections } });
+      } catch (error) {
+        return thrown(error);
+      }
+      const saved = await saveRow(userId(), loaded.data, savePatch(drafted));
+      if (!saved.ok) return fail(saved);
+      return textResult(args.enabled ? "Dual class on" : "Dual class off", summary(saved.data));
+    },
+  );
+
+  server.registerTool(
+    "set_identity",
+    {
+      title: "Ancestry, background, or class",
+      description: "Writes details.ancestry, details.background, details.class, or details.class_2 from a list_options id, clears the child selection keys the builder clears, and reruns character operations. slot class_2 requires variants.dual_class; call set_variant first.",
+      annotations: writes,
+      inputSchema: {
+        characterId: z.number().int(),
+        slot: z.enum(["ancestry", "background", "class", "class_2"]),
         optionId: z.number().int(),
       },
     },
     async (args) => {
       const loaded = await loadRow(userId(), args.characterId);
       if (!loaded.ok) return fail(loaded);
-      const kind = args.slot === "class" ? "class" : args.slot;
+      if (args.slot === "class_2" && (loaded.data.variants as { dual_class?: unknown } | undefined)?.dual_class !== true) {
+        return textResult("Turn on dual class with set_variant before setting class_2.", { code: "VALIDATION_ERROR", retryable: false }, true);
+      }
+      const kind = args.slot === "class" || args.slot === "class_2" ? "class" : args.slot;
       const found = await invokeFunction(userId(), KINDS[kind], { id: args.optionId, content_sources: enabledIds(loaded.data) });
       if (!found.ok) return fail(found);
       const option = Array.isArray(found.data) ? found.data[0] : found.data;
@@ -306,6 +347,10 @@ export function registerCharacterCatalog(server: McpServer, userId: () => string
       } else if (args.slot === "background") {
         details.background = option;
         selections = dropSelections(selections, ["background"]);
+      } else if (args.slot === "class_2") {
+        details.class_2 = option;
+        details.class_archetype_2 = undefined;
+        selections = dropSelections(selections, ["class-2_"]);
       } else {
         details.class = option;
         details.class_archetype = undefined;

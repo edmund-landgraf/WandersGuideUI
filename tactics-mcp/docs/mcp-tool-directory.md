@@ -40,7 +40,8 @@ Thirty-eight tools require `read`. Twenty-three tools require `write`. Encounter
 | `list_spell_options` | `read` | Legal spells for a casting source: tradition, rank, slots, books |
 | `create_character` | `write` | New character row |
 | `set_books` | `write` | Enabled content source ids |
-| `set_identity` | `write` | Ancestry, background, or class |
+| `set_identity` | `write` | Ancestry, background, class, or class_2 |
+| `set_variant` | `write` | Dual class on or off |
 | `choose` | `write` | One legal option on an open choice |
 | `choose_many` | `write` | Batch `choose`; one save; transport read-back when update response drops |
 | `delete_character` | `write` | Delete a character row |
