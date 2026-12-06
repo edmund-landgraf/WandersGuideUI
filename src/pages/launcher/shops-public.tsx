@@ -12,7 +12,7 @@ import { listOwned, readPublic, readPublicFolder } from '../../syndication/store
 import { folderUsesHomebrew, levelSpan, ownerFolderDirectory, publicFolderDirectory, type FolderDirectory } from './shops-folder';
 import { LauncherHeader } from './launcher-header';
 import { asContentType, loadShopFoundryLookup, shopStockFoundryManifest, type ShopFoundryLookup } from './shops-export';
-import { formatShopPushResult, pushShopManifestToFoundry, shopPushResultFailed } from './shops-foundry-push';
+import { formatShopPushResult, pushShopManifestToFoundry, shopManifestSkipped, shopPushResultFailed } from './shops-foundry-push';
 import { cartFoundryTitle, cartLineKey, cartTotalGp, itemCopper, lineGold, readShopCart, writeShopCart, type ShopCartLine } from './shops-cart';
 import { formatCopperOffer, formulaCopper, priceAsGp, shelfFromLabels, SHOP_SHELVES } from './shops-generate';
 import { SHOP_CONTENT_KIND, shopTraceStart, type ShopDraft, type ShopStockRow } from './shops-syndicate';
@@ -695,8 +695,13 @@ export function ShopDocument({
     setFoundryPushNote('');
     setFoundryPushFailed(false);
     try {
-      const status = await pushShopManifestToFoundry(foundryManifest, { signal: abort.signal });
-      setFoundryPushNote(formatShopPushResult(status));
+      const status = await pushShopManifestToFoundry(foundryManifest, {
+        signal: abort.signal,
+        onStatus: (progress) => {
+          if (!abort.signal.aborted) setFoundryPushNote(formatShopPushResult(progress));
+        },
+      });
+      setFoundryPushNote(formatShopPushResult(status, shopManifestSkipped(foundryManifest)));
       setFoundryPushFailed(shopPushResultFailed(status));
     } catch (cause) {
       if (abort.signal.aborted) return;
@@ -739,7 +744,7 @@ export function ShopDocument({
           <p className='text-sm'>Foundry import script</p>
           <button className='underline underline-offset-2' type='button' onClick={closeFoundryDialog}>Close</button>
         </div>
-        <p className='text-sm text-stone-300'>Copy this and paste it into Foundry’s Import AMBA manifest dialog.</p>
+        <p className='text-sm text-stone-300'>Copy this and paste it into Foundry’s Import AMBA manifest dialog{allowFoundryPush ? ', or Push to send it straight to your paired Foundry world' : ''}.</p>
         <label className='grid gap-1 text-sm text-stone-300'>
           Optional note
           <input
