@@ -34,7 +34,7 @@ import {
 import { fetchPf2eEquipmentText, fetchPf2eShopCatalog, isPf2eShopItem, mergeShopCatalog, pf2eTraits, shopAonHref, shopAonIndex } from './shops-pf2e';
 import { ShopPopout } from './shop-popout';
 import { collectShopCards, loadShopFoundryLookup, shopExportHtml, shopFoundryManifest, type ShopFoundryLookup } from './shops-export';
-import { formatShopPushResult, pushShopManifestToFoundry, shopPushResultFailed } from './shops-foundry-push';
+import { formatShopPushResult, pushShopManifestToFoundry, shopManifestSkipped, shopPushResultFailed } from './shops-foundry-push';
 import { ShopsLibrary } from './shops-library';
 import { readGroupingsPreference, ShopDocument, ShopFolderDirectory, ShopProse, ShopsPublic, writeGroupingsPreference } from './shops-public';
 import { SHOP_CONTENT_KIND, shopDraft, shopPublicUrl, shopTrace, shopTraceStart, stockCatalogId, stockSource, type ShopDraft, type ShopPageStyle } from './shops-syndicate';
@@ -633,8 +633,13 @@ function ShopsPage() {
     setFoundryPushNote('');
     setFoundryPushFailed(false);
     try {
-      const status = await pushShopManifestToFoundry(foundryManifest, { signal: abort.signal });
-      setFoundryPushNote(formatShopPushResult(status));
+      const status = await pushShopManifestToFoundry(foundryManifest, {
+        signal: abort.signal,
+        onStatus: (progress) => {
+          if (!abort.signal.aborted) setFoundryPushNote(formatShopPushResult(progress));
+        },
+      });
+      setFoundryPushNote(formatShopPushResult(status, shopManifestSkipped(foundryManifest)));
       setFoundryPushFailed(shopPushResultFailed(status));
     } catch (cause) {
       if (abort.signal.aborted) return;
@@ -1380,7 +1385,7 @@ function ShopsPage() {
               <p className='text-sm text-foreground'>Foundry import script</p>
               <button className='shop-action' type='button' onClick={closeFoundryDialog}>Close</button>
             </div>
-            <p className='text-sm text-muted-foreground'>Copy this and paste it into Foundry’s Import AMBA manifest dialog.</p>
+            <p className='text-sm text-muted-foreground'>Copy this and paste it into Foundry’s Import AMBA manifest dialog, or Push to send it straight to your paired Foundry world.</p>
             <label className='grid gap-1 text-sm text-muted-foreground'>
               Optional note
               <input

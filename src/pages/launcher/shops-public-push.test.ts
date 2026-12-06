@@ -17,6 +17,15 @@ vi.mock('@content/content-store', async (importOriginal) => {
   };
 });
 vi.mock('./launcher-header', () => ({ LauncherHeader: () => null }));
+const pushMock = vi.hoisted(() => vi.fn());
+vi.mock('./shops-foundry-push', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./shops-foundry-push')>();
+  return { ...actual, pushShopManifestToFoundry: pushMock };
+});
+vi.mock('./shops-export', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./shops-export')>();
+  return { ...actual, loadShopFoundryLookup: async () => null };
+});
 vi.mock('./shops-pf2e', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./shops-pf2e')>();
   return {
@@ -80,5 +89,56 @@ describe('ShopDocument Foundry push visibility', () => {
   it('shows Push when the owner may queue to AMBA', async () => {
     await renderShop(true);
     expect(host.textContent).toContain('Push to Foundry');
+  });
+
+  function button(label: string, index = 0) {
+    const found = [...host.querySelectorAll('button')].filter((node) => node.textContent?.trim() === label);
+    const target = found[index];
+    if (!target) throw new Error(`No ${label} button`);
+    return target;
+  }
+
+  async function openDialogAndPush() {
+    await act(async () => {
+      button('Push to Foundry').click();
+    });
+    await act(async () => undefined);
+    expect(host.textContent).toContain('Foundry import script');
+    expect(button('Copy')).toBeTruthy();
+    await act(async () => {
+      button('Push to Foundry', 1).click();
+    });
+    await act(async () => undefined);
+  }
+
+  it('pushes the dialog manifest and shows the Foundry result', async () => {
+    pushMock.mockReset();
+    pushMock.mockImplementation(async (manifest: { folder: string }, options: { onStatus?: (s: unknown) => void }) => {
+      options.onStatus?.({ id: 'p1', status: 'taken', folder: manifest.folder, title: 'Test shop' });
+      return {
+        id: 'p1',
+        status: 'done',
+        folder: manifest.folder,
+        title: 'Test shop',
+        result: { ok: true, folder: { name: manifest.folder }, items: [{ action: 'created' }, { action: 'updated' }] },
+      };
+    });
+    await renderShop(true);
+    await openDialogAndPush();
+    expect(pushMock).toHaveBeenCalledTimes(1);
+    const sent = pushMock.mock.calls[0][0];
+    const script = (host.querySelector('textarea') as HTMLTextAreaElement).value;
+    expect(JSON.stringify(sent, null, 2)).toBe(script);
+    expect(host.textContent).toMatch(/1 created\. 1 updated/);
+    expect(host.textContent).toContain(`Folder ${sent.folder}`);
+  });
+
+  it('shows a lost job or an unpaired world as a failure', async () => {
+    pushMock.mockReset();
+    pushMock.mockRejectedValue(new Error('AMBA lost this push (it restarted or the push expired). Push again.'));
+    await renderShop(true);
+    await openDialogAndPush();
+    expect(host.textContent).toContain('AMBA lost this push');
+    expect(host.querySelector('p.text-red-300')).not.toBeNull();
   });
 });
