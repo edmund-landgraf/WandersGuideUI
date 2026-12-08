@@ -4,7 +4,7 @@ import { registerCatalog } from "./catalog.js";
 import { registerHomebrew } from "./homebrew-catalog.js";
 import { registerShops } from "./shops-tools.js";
 
-export const TACTICS_MCP_VERSION = "1.5.0";
+export const TACTICS_MCP_VERSION = "1.6.0";
 export const TACTICS_MCP_NAME = "wgui-tactics";
 export const TACTICS_MCP_DESCRIPTION = "Characters, encounters, and shops for Wanderer's Guide. Includes Foundry equipment lookup, list_shops, get_shop, search_shop_catalog, and create_shop.";
 
@@ -39,6 +39,7 @@ const READ_TOOLS = new Set([
   "get_spells",
   "get_character",
   "get_character_notes",
+  "get_character_info",
   "get_monster",
   "get_campaign_owner_contacts",
   "list_campaigns",
@@ -103,6 +104,7 @@ const WRITE_TOOLS = new Set([
   "set_inventory_item",
   "upload_image",
   "set_character_art",
+  "set_character_info",
   "set_character_notes",
   "set_character_visibility",
   "add_character_note",

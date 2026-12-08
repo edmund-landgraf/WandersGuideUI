@@ -74,6 +74,39 @@ function assignUrl(details: Record<string, unknown>, key: "image_url" | "backgro
   else details[key] = url;
 }
 
+const INFO_KEYS = [
+  "appearance",
+  "personality",
+  "alignment",
+  "beliefs",
+  "age",
+  "height",
+  "weight",
+  "gender",
+  "pronouns",
+  "faction",
+  "ethnicity",
+  "nationality",
+  "birthplace",
+] as const;
+
+type InfoKey = (typeof INFO_KEYS)[number];
+
+function infoOf(details: Record<string, unknown>) {
+  const info = details.info;
+  if (!info || typeof info !== "object" || Array.isArray(info)) return {};
+  return structuredClone(info) as Record<string, unknown>;
+}
+
+function infoView(info: Record<string, unknown>) {
+  const view: Record<string, string | null> = {};
+  for (const key of INFO_KEYS) {
+    const value = info[key];
+    view[key] = typeof value === "string" && value.trim() ? value : null;
+  }
+  return view;
+}
+
 function plainNote(value: unknown): string {
   if (typeof value === "string") return value.trim();
   if (!value || typeof value !== "object") return "";
@@ -306,6 +339,79 @@ export function registerCharacterSheet(server: McpServer, userId: () => string, 
         characterId: args.characterId,
         image_url: typeof next.image_url === "string" ? next.image_url : null,
         background_image_url: typeof next.background_image_url === "string" ? next.background_image_url : null,
+        updated_at: saved.data.updated_at ?? null,
+      });
+    },
+  );
+
+  server.registerTool(
+    "get_character_info",
+    {
+      title: "Character profile info",
+      description: "Reads character.details.info, the biography the classic Details panel stores and the Phase 1 sheet displays: appearance, personality, alignment, beliefs, age, height, weight, gender, pronouns, faction, ethnicity, nationality, and birthplace. Empty or missing keys are null. Other details keys, including ancestry and portrait URLs, are not returned. Any character find-character returns can be read.",
+      annotations: readOnly,
+      inputSchema: { characterId: z.number().int() },
+    },
+    async (args) => {
+      const loaded = await loadRow(userId(), args.characterId);
+      if (!loaded.ok) return fail(loaded);
+      return textResult("Character profile", { characterId: args.characterId, info: infoView(infoOf(detailsOf(loaded.data))) });
+    },
+  );
+
+  server.registerTool(
+    "set_character_info",
+    {
+      title: "Write character profile info",
+      description: "Merges biography fields into character.details.info and saves with update-character and expected_updated_at, the same column the classic Details panel writes. Pass only the fields to change. A string is stored as given. null or \"\" removes that key. Omitted fields stay as stored, including reputation, organized play, ancestry, class, conditions, and portrait URLs. Only the owner can write. At least one field is required.",
+      annotations: writes,
+      inputSchema: {
+        characterId: z.number().int(),
+        appearance: z.string().nullable().optional(),
+        personality: z.string().nullable().optional(),
+        alignment: z.string().nullable().optional(),
+        beliefs: z.string().nullable().optional(),
+        age: z.string().nullable().optional(),
+        height: z.string().nullable().optional(),
+        weight: z.string().nullable().optional(),
+        gender: z.string().nullable().optional(),
+        pronouns: z.string().nullable().optional(),
+        faction: z.string().nullable().optional(),
+        ethnicity: z.string().nullable().optional(),
+        nationality: z.string().nullable().optional(),
+        birthplace: z.string().nullable().optional(),
+      },
+    },
+    async (args) => {
+      const patch: Partial<Record<InfoKey, string | null>> = {};
+      for (const key of INFO_KEYS) {
+        if (args[key] !== undefined) patch[key] = args[key];
+      }
+      if (Object.keys(patch).length === 0) {
+        return textResult("Pass at least one profile field.", { code: "VALIDATION_ERROR", retryable: false }, true);
+      }
+      for (const [key, value] of Object.entries(patch)) {
+        if (typeof value === "string" && value.length > 4000) {
+          return textResult(`${key} is longer than 4000 characters.`, { code: "VALIDATION_ERROR", retryable: false }, true);
+        }
+      }
+      const loaded = await loadRow(userId(), args.characterId);
+      if (!loaded.ok) return fail(loaded);
+      const forbidden = ownerGuard(loaded.data, userId());
+      if (forbidden) return fail(forbidden);
+      const details = detailsOf(loaded.data);
+      const info = infoOf(details);
+      for (const [key, value] of Object.entries(patch)) {
+        const trimmed = typeof value === "string" ? value.trim() : "";
+        if (!trimmed) delete info[key];
+        else info[key] = trimmed;
+      }
+      details.info = info;
+      const saved = await saveRow(userId(), loaded.data, { details });
+      if (!saved.ok) return fail(saved);
+      return textResult("Profile saved", {
+        characterId: args.characterId,
+        info: infoView(infoOf(detailsOf(saved.data))),
         updated_at: saved.data.updated_at ?? null,
       });
     },

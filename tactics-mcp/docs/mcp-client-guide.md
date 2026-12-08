@@ -380,7 +380,7 @@ On prod, Apache 2.4 terminates TLS with a Let's Encrypt (certbot) certificate. P
 1. `curl http://127.0.0.1:3104/health` on the server (publicly, `/health` is only reachable if you proxy it; see A7)
 2. `curl https://your-host/.well-known/oauth-authorization-server`. Expect `scopes_supported` to be `["read","write"]`.
 3. `curl -i -X POST https://your-host/mcp`. Expect a 401 with the `WWW-Authenticate` header.
-4. With a token, send `tools/list` and expect **120 tools**. `tools/list` shows every tool to any token; scope is only checked when a tool is called.
+4. With a token, send `tools/list` and expect **122 tools**. `tools/list` shows every tool to any token; scope is only checked when a tool is called.
 5. Call `get_profile`, which should return your Supabase user id. Then try a read such as `list_campaign_characters`.
 6. Check that a read-only token gets `AUTH_REQUIRED` ("MCP token missing scope write for …") on a write tool.
 7. Run `npm run smoke` locally for the full scripted check.
@@ -572,8 +572,8 @@ These lists are the earlier 95-tool snapshot. They omit later tools (`choose_man
 - Campaign/encounter rows: `list_campaigns`, `get_campaign`, `create_campaign`, `update_campaign`, `create_encounter`, `update_encounter`, `set_encounter_campaign`.
 
 **Character (28).**
-- Read: `export_character`, `get_character_row`, `list_options`, `list_open_choices`, `list_spell_options`, `convert_coins`, `get_character_notes`.
-- Write: `create_character`, `delete_character`, `choose`, `set_identity`, `set_variant`, `set_books`, `add_spell`, `remove_spell`, `set_spells`, `add_inventory_item`, `remove_inventory_item`, `give_money`, `take_money`, `upload_image`, `set_character_art`, `set_character_visibility`, `set_character_notes`, `add_character_note`, `edit_character_note`, `rename_character_note`, `delete_character_note`, `set_inventory_item`.
+- Read: `export_character`, `get_character_row`, `list_options`, `list_open_choices`, `list_spell_options`, `convert_coins`, `get_character_notes`, `get_character_info`.
+- Write: `create_character`, `delete_character`, `choose`, `set_identity`, `set_variant`, `set_books`, `add_spell`, `remove_spell`, `set_spells`, `add_inventory_item`, `remove_inventory_item`, `give_money`, `take_money`, `upload_image`, `set_character_art`, `set_character_info`, `set_character_visibility`, `set_character_notes`, `add_character_note`, `edit_character_note`, `rename_character_note`, `delete_character_note`, `set_inventory_item`.
 
 **Homebrew (30).**
 - Read: `wgui_ext_hb_find_*` for content_source, trait, ability_block, ancestry, background, class, archetype, versatile_heritage, class_archetype, item, language, creature, spell and content_update, plus `wgui_ext_hb_get_content_source_stats`.

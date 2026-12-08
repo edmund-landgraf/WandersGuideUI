@@ -315,3 +315,84 @@ test("campaign art writes meta_data.image_url and image_focus_y for the owner", 
   await client.close();
   setCharacterFetch(null);
 });
+
+test("set_character_info merges details.info and leaves the rest of details", async () => {
+  let character: Record<string, unknown> = {
+    id: 95,
+    name: "Pip",
+    user_id: "user-1",
+    updated_at: "t0",
+    details: {
+      ancestry: { name: "Samsaran" },
+      image_url: "https://example.com/pip.png",
+      info: { reputation: 2, alignment: "Neutral", organized_play_id: "keep" },
+    },
+  };
+  const updates: Record<string, unknown>[] = [];
+  setCharacterFetch(async (input, init) => {
+    const url = String(input);
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    if (url.endsWith("/find-character")) return jsonResponse({ status: "success", data: character });
+    if (url.endsWith("/update-character")) {
+      updates.push(body);
+      assert.equal(body.expected_updated_at, character.updated_at);
+      character = { ...character, ...body, updated_at: `t${updates.length}` };
+      return jsonResponse({ status: "success", data: character });
+    }
+    return jsonResponse({ status: "error", message: "unexpected" }, 404);
+  });
+
+  const client = await connect();
+  const saved = await client.callTool({
+    name: "set_character_info",
+    arguments: {
+      characterId: 95,
+      appearance: " Compact, wiry Samsaran. ",
+      personality: "Patient and curious.",
+      alignment: "Neutral Good",
+      beliefs: "Every life deserves the chance to learn.",
+      age: "32",
+      height: "4 ft. 10 in.",
+      weight: "110 lb.",
+      gender: "Male",
+      pronouns: "He/him",
+      faction: "Unaffiliated",
+      ethnicity: "Samsaran",
+      nationality: "Tian Xia",
+      birthplace: "An unrecorded settlement in Tian Xia",
+    },
+  });
+  assert.equal(saved.isError, undefined);
+  const details = character.details as { ancestry: { name: string }; image_url: string; info: Record<string, unknown> };
+  assert.equal(details.ancestry.name, "Samsaran");
+  assert.equal(details.image_url, "https://example.com/pip.png");
+  assert.equal(details.info.reputation, 2);
+  assert.equal(details.info.organized_play_id, "keep");
+  assert.equal(details.info.appearance, "Compact, wiry Samsaran.");
+  assert.equal(details.info.alignment, "Neutral Good");
+  assert.deepEqual(Object.keys(updates[0] ?? {}).sort(), ["details", "expected_updated_at", "id"]);
+
+  const read = await client.callTool({ name: "get_character_info", arguments: { characterId: 95 } });
+  const info = (read.structuredContent as { info: Record<string, string | null> }).info;
+  assert.equal(info.pronouns, "He/him");
+  assert.equal(info.birthplace, "An unrecorded settlement in Tian Xia");
+
+  const cleared = await client.callTool({ name: "set_character_info", arguments: { characterId: 95, faction: null } });
+  assert.equal(cleared.isError, undefined);
+  assert.equal((character.details as { info: Record<string, unknown> }).info.faction, undefined);
+  assert.equal((character.details as { info: Record<string, unknown> }).info.ethnicity, "Samsaran");
+
+  const none = await client.callTool({ name: "set_character_info", arguments: { characterId: 95 } });
+  assert.equal(none.isError, true);
+  assert.equal(none.structuredContent?.code, "VALIDATION_ERROR");
+
+  character = { ...character, user_id: "someone-else" };
+  const before = updates.length;
+  const stolen = await client.callTool({ name: "set_character_info", arguments: { characterId: 95, age: "99" } });
+  assert.equal(stolen.isError, true);
+  assert.equal(stolen.structuredContent?.code, "CHARACTER_FORBIDDEN");
+  assert.equal(updates.length, before);
+
+  await client.close();
+  setCharacterFetch(null);
+});
