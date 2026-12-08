@@ -1608,7 +1608,6 @@ function ShopDraftView({ id }: { id: string }) {
       description={page.draft.description}
       folder={page.folder}
       allowFoundryPush
-      foundryPushUsesShopStock
     />
   );
 }

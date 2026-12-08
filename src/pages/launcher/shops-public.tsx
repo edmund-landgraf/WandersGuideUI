@@ -284,6 +284,36 @@ export const HOMEBREW_CSS = `
 .brew-v3 .brew-sheet label,
 .brew-v3 .brew-sheet input,
 .brew-v3 .brew-sheet td { color: #3b2414; }
+.brew-v3 .brew-sheet .foundry-import,
+.brew-v3 .brew-sheet .foundry-import p,
+.brew-v3 .brew-sheet .foundry-import label,
+.brew-v3 .brew-sheet .foundry-import input,
+.brew-v3 .brew-sheet .foundry-import textarea { color: #f5f5f4; }
+.brew-v3 .brew-sheet .foundry-import button {
+  color: #1c1917;
+  background: #f5f5f4;
+  border: 0;
+  border-radius: 0.5rem;
+  padding: 0.5rem 1rem;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  text-decoration: none;
+}
+.brew-v3 .brew-sheet .foundry-import button.foundry-push { background: #fde68a; }
+.brew-v3 .brew-sheet .foundry-import button.foundry-text {
+  color: #f5f5f4;
+  background: none;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.brew-v3 .brew-sheet .foundry-import input,
+.brew-v3 .brew-sheet .foundry-import textarea {
+  background: rgba(0, 0, 0, 0.45);
+  text-decoration: none;
+}
+.brew-v3 .brew-sheet .foundry-push-error { color: #9b1c1c; }
 .brew-v3 .brew-sheet .border-white\\/10,
 .brew-v3 .brew-sheet .border-b { border-color: rgba(107, 58, 31, 0.28); }
 `;
@@ -560,8 +590,7 @@ function ShopFoundryExport({
     ? shopStockFoundryManifest(foundryDraft.title, foundryDraft.stock, foundryDraft.when, foundryDraft.lookup, foundryNote, { customOnUnmatched: foundryCustomOnUnmatched })
     : null;
   const foundryScript = foundryManifest ? JSON.stringify(foundryManifest, null, 2) : null;
-  const pushFoundry = async () => {
-    if (!foundryManifest) return;
+  const pushManifest = async (manifest: NonNullable<typeof foundryManifest>) => {
     foundryPushAbort.current?.abort();
     const abort = new AbortController();
     foundryPushAbort.current = abort;
@@ -569,13 +598,13 @@ function ShopFoundryExport({
     setFoundryPushNote('');
     setFoundryPushFailed(false);
     try {
-      const status = await pushShopManifestToFoundry(foundryManifest, {
+      const status = await pushShopManifestToFoundry(manifest, {
         signal: abort.signal,
         onStatus: (progress) => {
           if (!abort.signal.aborted) setFoundryPushNote(formatShopPushResult(progress));
         },
       });
-      setFoundryPushNote(formatShopPushResult(status, shopManifestSkipped(foundryManifest)));
+      setFoundryPushNote(formatShopPushResult(status, shopManifestSkipped(manifest)));
       setFoundryPushFailed(shopPushResultFailed(status));
     } catch (cause) {
       if (abort.signal.aborted) return;
@@ -586,22 +615,39 @@ function ShopFoundryExport({
       setFoundryPushing(false);
     }
   };
+  const pushFoundry = async () => {
+    if (!foundryManifest) return;
+    await pushManifest(foundryManifest);
+  };
+  const pushFromPage = async () => {
+    if (foundryPushing) return;
+    setFoundryCopied(false);
+    setFoundryPushNote('');
+    setFoundryPushFailed(false);
+    const lookup = await loadShopFoundryLookup();
+    const payload = loadPayload();
+    const manifest = shopStockFoundryManifest(payload.title, payload.stock, new Date(), lookup, foundryNote, { customOnUnmatched: foundryCustomOnUnmatched });
+    await pushManifest(manifest);
+  };
   return (
     <>
       <button className='underline underline-offset-2' type='button' onClick={() => void openFoundry()}>
         Export to Foundry
       </button>
       {allowFoundryPush ? (
-        <button className='underline underline-offset-2 disabled:opacity-50' type='button' disabled={foundryPushing} onClick={() => void openFoundry()}>
-          Push to Foundry
+        <button className='underline underline-offset-2 disabled:opacity-50' type='button' disabled={foundryPushing} onClick={() => void pushFromPage()}>
+          {foundryPushing && foundryScript === null ? 'Pushing…' : 'Push to Foundry'}
         </button>
       ) : null}
+      {foundryPushNote && foundryScript === null ? (
+        <p className={`w-full text-sm ${foundryPushFailed ? 'foundry-push-error text-red-300' : 'text-foreground'}`}>{foundryPushNote}</p>
+      ) : null}
       {foundryScript !== null && (
-        <div className='fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6'>
+        <div className='foundry-import fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6'>
           <div className='flex max-h-full w-full max-w-2xl flex-col gap-3 rounded-lg bg-[#1c1917] p-4 text-stone-100 ring-1 ring-white/15'>
             <div className='flex items-center justify-between gap-3'>
-              <p className='text-sm'>Foundry import script</p>
-              <button className='underline underline-offset-2' type='button' onClick={closeFoundryDialog}>Close</button>
+              <p className='text-sm text-stone-100'>Foundry import script</p>
+              <button className='foundry-text underline underline-offset-2' type='button' onClick={closeFoundryDialog}>Close</button>
             </div>
             <p className='text-sm text-stone-300'>Copy this and paste it into Foundry’s Import AMBA manifest dialog{allowFoundryPush ? ', or Push to send it straight to your paired Foundry world' : ''}.</p>
             <label className='grid gap-1 text-sm text-stone-300'>
@@ -648,7 +694,7 @@ function ShopFoundryExport({
               </button>
               {allowFoundryPush ? (
                 <button
-                  className='self-start rounded-lg bg-amber-200 px-4 py-2 text-sm text-stone-900 disabled:opacity-50'
+                  className='foundry-push self-start rounded-lg bg-amber-200 px-4 py-2 text-sm text-stone-900 disabled:opacity-50'
                   type='button'
                   disabled={foundryPushing}
                   onClick={() => void pushFoundry()}
@@ -673,7 +719,6 @@ export function ShopDocument({
   description,
   folder,
   allowFoundryPush = false,
-  foundryPushUsesShopStock = false,
 }: {
   cartKey: string;
   name: string;
@@ -683,8 +728,6 @@ export function ShopDocument({
   folder?: { id: string; name: string } | null;
   /** When false, visitors only get Export/Copy (no credentialed AMBA push). */
   allowFoundryPush?: boolean;
-  /** Owner draft views push full shop stock; shoppers push the cart. */
-  foundryPushUsesShopStock?: boolean;
 }) {
   const [linked, setLinked] = useState(() => withKnownOffer(fillMissingShopAon(stock, new Map())));
   const [cart, setCart] = useState(readShopCart);
@@ -789,17 +832,10 @@ export function ShopDocument({
     <StockTable stock={rows} homebrew={homebrew} inGp={inGp} shopId={cartKey} cart={cart} onAdd={addRow} onRemove={removeKey} />
   );
   const strip = <ShopCartStrip homebrew={homebrew} cart={cart} onRemove={removeKey} onClear={() => saveCart([])} />;
-  const foundryPayload = () => (
-    foundryPushUsesShopStock
-      ? {
-          title: name,
-          stock: linked.map((row) => ({ id: row.id, name: row.name, quantity: row.quantity ?? 1 })),
-        }
-      : {
-          title: cart.length > 0 ? cartFoundryTitle(cart, folder?.name) : name,
-          stock: cart.map((line) => ({ id: line.id, name: line.name, quantity: line.qty })),
-        }
-  );
+  const foundryPayload = () => ({
+    title: cart.length > 0 ? cartFoundryTitle(cart, folder?.name) : name,
+    stock: cart.map((line) => ({ id: line.id, name: line.name, quantity: line.qty })),
+  });
   const toggles = (
     <div className='flex flex-wrap items-center justify-end gap-4'>
       <StockTitleSearch value={query} onChange={setQuery} homebrew={homebrew} />

@@ -97,6 +97,25 @@ describe('ShopDocument Foundry push visibility', () => {
     expect(host.textContent).toContain('Push to Foundry');
   });
 
+  it('pushes from the page without opening the import script', async () => {
+    pushMock.mockReset();
+    pushMock.mockResolvedValue({
+      id: 'p1',
+      status: 'done',
+      folder: 'Test shop',
+      title: 'Test shop',
+      result: { ok: true, folder: { name: 'Test shop' }, items: [{ action: 'created' }] },
+    });
+    await renderShop(true);
+    await act(async () => {
+      button('Push to Foundry').click();
+    });
+    await act(async () => undefined);
+    expect(host.textContent).not.toContain('Foundry import script');
+    expect(pushMock).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toMatch(/1 created/);
+  });
+
   function button(label: string, index = 0) {
     const found = [...host.querySelectorAll('button')].filter((node) => node.textContent?.trim() === label);
     const target = found[index];
@@ -106,13 +125,13 @@ describe('ShopDocument Foundry push visibility', () => {
 
   async function openDialogAndPush() {
     await act(async () => {
-      button('Push to Foundry').click();
+      button('Export to Foundry').click();
     });
     await act(async () => undefined);
     expect(host.textContent).toContain('Foundry import script');
     expect(button('Copy')).toBeTruthy();
     await act(async () => {
-      button('Push to Foundry', 1).click();
+      button('Push to Foundry').click();
     });
     await act(async () => undefined);
   }
