@@ -74,6 +74,9 @@ export function sanitizeShopFolderNote(note: string) {
     .slice(0, 40);
 }
 
+/** One loot actor per shop, filed under Actors in this folder. */
+export const SHOP_LOOT_ACTOR_FOLDER = "Wanderer's Guide Shops";
+
 export function shopFolderLabel(title: string, when = new Date(), note = '') {
   const label = `${abbreviatedShopName(title)} ${when.getMonth() + 1}-${when.getDate()}`;
   const clean = sanitizeShopFolderNote(note);
@@ -250,6 +253,41 @@ export function shopStockFoundryManifest(title: string, stock: ShopManifestStock
     items,
     ...(lookup ? { lookupStatus: 'catalog-loaded' as const } : { lookupStatus: 'match-catalog-not-loaded' as const }),
     ...(skipped.length ? { skipped } : {}),
+  };
+}
+
+/** Upsert or delete the single loot actor for this shop. `shopKey` is the shop id. */
+export function shopLootActorManifest(
+  action: 'upsert' | 'delete',
+  title: string,
+  shopKey: string,
+  stock: ShopManifestStock[] = [],
+  lookup?: ShopFoundryLookup | null,
+) {
+  const key = shopKey.trim();
+  const label = title.trim() || 'Shop';
+  if (action === 'delete') {
+    return {
+      schemaVersion: 1 as const,
+      source: 'amba' as const,
+      ambaModuleId: 'wgui-shop',
+      encounterId: key || foundryItemSlug(label) || 'shop',
+      title: label,
+      folder: SHOP_LOOT_ACTOR_FOLDER,
+      items: [] as ShopFoundryCatalogItem[],
+      lootActor: 'delete' as const,
+      shopKey: key,
+      actorFolder: SHOP_LOOT_ACTOR_FOLDER,
+    };
+  }
+  const manifest = shopStockFoundryManifest(label, stock, new Date(), lookup, '', { customOnUnmatched: true });
+  return {
+    ...manifest,
+    encounterId: key || manifest.encounterId,
+    folder: SHOP_LOOT_ACTOR_FOLDER,
+    lootActor: 'upsert' as const,
+    shopKey: key,
+    actorFolder: SHOP_LOOT_ACTOR_FOLDER,
   };
 }
 

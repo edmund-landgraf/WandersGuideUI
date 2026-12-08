@@ -95,6 +95,29 @@ describe('ShopDocument Foundry push visibility', () => {
   it('shows Push when the owner may queue to AMBA', async () => {
     await renderShop(true);
     expect(host.textContent).toContain('Push to Foundry');
+    expect(host.textContent).toContain('Make loot actor');
+    expect(host.textContent).toContain('Delete loot actor');
+  });
+
+  it('upserts the shop loot actor from the detail page', async () => {
+    pushMock.mockReset();
+    pushMock.mockResolvedValue({
+      id: 'p1',
+      status: 'done',
+      folder: "Wanderer's Guide Shops",
+      title: 'Test shop',
+      result: { ok: true, actor: { action: 'created', name: 'Test shop' } },
+    });
+    await renderShop(true);
+    await act(async () => {
+      button('Make loot actor').click();
+    });
+    await act(async () => undefined);
+    const sent = pushMock.mock.calls[0][0] as { lootActor: string; shopKey: string; actorFolder: string };
+    expect(sent.lootActor).toBe('upsert');
+    expect(sent.shopKey).toBe('public-token');
+    expect(sent.actorFolder).toBe("Wanderer's Guide Shops");
+    expect(host.textContent).toContain('Loot actor created');
   });
 
   it('pushes from the page without opening the import script', async () => {
@@ -209,6 +232,49 @@ describe('folder directory Foundry actions', () => {
     });
     await act(async () => undefined);
   }
+
+  it('offers loot actor buttons on each owned shop', async () => {
+    listOwnedMock.mockResolvedValue([
+      ...folderRows,
+      {
+        id: 'arena',
+        user_id: 'owner',
+        content_kind: 'shop',
+        kind: 'entry',
+        name: "Fighters' Exchange",
+        parent_id: 'kerse',
+        draft: { stock },
+        published: true,
+        public_token: 'tok',
+        snapshot: { stock },
+        published_at: null,
+      },
+    ]);
+    pushMock.mockReset();
+    pushMock.mockResolvedValue({
+      id: 'p1',
+      status: 'done',
+      folder: "Wanderer's Guide Shops",
+      title: "Fighters' Exchange",
+      result: { ok: true, actor: { action: 'deleted' } },
+    });
+    await act(async () => {
+      root.render(createElement(ShopFolderDirectory, { id: 'kerse' }));
+    });
+    await act(async () => undefined);
+    expect(host.textContent).toContain('Loot');
+    expect(host.textContent).toContain('Delete loot');
+    const deleteButton = [...host.querySelectorAll('button')].find((node) => node.textContent?.trim() === 'Delete loot');
+    if (!deleteButton) throw new Error('No Delete loot button');
+    await act(async () => {
+      deleteButton.click();
+    });
+    await act(async () => undefined);
+    const sent = pushMock.mock.calls[0][0] as { lootActor: string; shopKey: string };
+    expect(sent.lootActor).toBe('delete');
+    expect(sent.shopKey).toBe('arena');
+    expect(host.textContent).toContain('Loot actor deleted');
+  });
 
   it('shows Export and Push for the folder owner', async () => {
     await renderFolder();

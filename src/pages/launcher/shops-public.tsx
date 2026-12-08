@@ -11,7 +11,7 @@ import { fetchPf2eEquipmentText, fillMissingShopAon, fillMissingShopPrices, load
 import { listOwned, readPublic, readPublicFolder } from '../../syndication/store';
 import { folderUsesHomebrew, levelSpan, ownerFolderDirectory, publicFolderDirectory, type FolderDirectory } from './shops-folder';
 import { LauncherHeader } from './launcher-header';
-import { asContentType, loadShopFoundryLookup, shopStockFoundryManifest, type ShopFoundryLookup } from './shops-export';
+import { asContentType, loadShopFoundryLookup, shopLootActorManifest, shopStockFoundryManifest, type ShopFoundryLookup } from './shops-export';
 import { formatShopPushResult, pushShopManifestToFoundry, shopManifestSkipped, shopPushResultFailed } from './shops-foundry-push';
 import { cartFoundryTitle, cartLineKey, cartTotalGp, itemCopper, lineGold, readShopCart, writeShopCart, type ShopCartLine } from './shops-cart';
 import { formatCopperOffer, formulaCopper, priceAsGp, shelfFromLabels, SHOP_SHELVES } from './shops-generate';
@@ -549,13 +549,72 @@ function ShopDescription({ text, homebrew }: { text: string; homebrew: boolean }
 
 type FoundryStockLine = { id?: number; name: string; quantity?: number };
 
+function ShopLootActorButtons({
+  shopKey,
+  title,
+  stock,
+  compact = false,
+}: {
+  shopKey: string;
+  title: string;
+  stock: FoundryStockLine[];
+  compact?: boolean;
+}) {
+  const [busy, setBusy] = useState<'upsert' | 'delete' | null>(null);
+  const [note, setNote] = useState('');
+  const [failed, setFailed] = useState(false);
+  const run = async (action: 'upsert' | 'delete') => {
+    if (busy) return;
+    setBusy(action);
+    setNote('');
+    setFailed(false);
+    try {
+      const lookup = action === 'delete' ? null : await loadShopFoundryLookup();
+      const manifest = shopLootActorManifest(action, title, shopKey, stock, lookup);
+      const status = await pushShopManifestToFoundry(manifest);
+      setNote(formatShopPushResult(status, shopManifestSkipped(manifest)));
+      setFailed(shopPushResultFailed(status));
+    } catch (cause) {
+      setNote(cause instanceof Error ? cause.message : 'Could not update the loot actor.');
+      setFailed(true);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <span className='inline-flex flex-wrap items-center gap-3'>
+      <button
+        className='underline underline-offset-2 disabled:opacity-50'
+        type='button'
+        disabled={busy !== null || stock.length === 0}
+        title="Create or update this shop's loot actor"
+        onClick={() => void run('upsert')}
+      >
+        {busy === 'upsert' ? 'Working…' : compact ? 'Loot' : 'Make loot actor'}
+      </button>
+      <button
+        className='underline underline-offset-2 disabled:opacity-50'
+        type='button'
+        disabled={busy !== null}
+        title="Delete this shop's loot actor"
+        onClick={() => void run('delete')}
+      >
+        {busy === 'delete' ? 'Working…' : compact ? 'Delete loot' : 'Delete loot actor'}
+      </button>
+      {note ? <span className={`text-sm ${failed ? 'text-red-300' : ''}`}>{note}</span> : null}
+    </span>
+  );
+}
+
 /** Export always; Push only when this viewer may talk to their paired Foundry world. */
 function ShopFoundryExport({
   allowFoundryPush,
   loadPayload,
+  lootShop,
 }: {
   allowFoundryPush: boolean;
   loadPayload: () => { title: string; stock: FoundryStockLine[] };
+  lootShop?: { shopKey: string; title: string; stock: FoundryStockLine[] };
 }) {
   const [foundryNote, setFoundryNote] = useState('');
   const [foundryCustomOnUnmatched, setFoundryCustomOnUnmatched] = useState(false);
@@ -638,6 +697,9 @@ function ShopFoundryExport({
         <button className='underline underline-offset-2 disabled:opacity-50' type='button' disabled={foundryPushing} onClick={() => void pushFromPage()}>
           {foundryPushing && foundryScript === null ? 'Pushing…' : 'Push to Foundry'}
         </button>
+      ) : null}
+      {allowFoundryPush && lootShop ? (
+        <ShopLootActorButtons shopKey={lootShop.shopKey} title={lootShop.title} stock={lootShop.stock} />
       ) : null}
       {foundryPushNote && foundryScript === null ? (
         <p className={`w-full text-sm ${foundryPushFailed ? 'foundry-push-error text-red-300' : 'text-foreground'}`}>{foundryPushNote}</p>
@@ -851,7 +913,15 @@ export function ShopDocument({
           setInGp(value);
         }}
       />
-      <ShopFoundryExport allowFoundryPush={allowFoundryPush} loadPayload={foundryPayload} />
+      <ShopFoundryExport
+        allowFoundryPush={allowFoundryPush}
+        loadPayload={foundryPayload}
+        lootShop={allowFoundryPush ? {
+          shopKey: cartKey,
+          title: name,
+          stock: linked.map((row) => ({ id: row.id, name: row.name, quantity: row.quantity })),
+        } : undefined}
+      />
     </div>
   );
 
@@ -1201,14 +1271,18 @@ export function ShopFolderDirectory({ id }: { id: string }) {
         .map((shop) => ({ shop, rows: filterStockByTitle(shop.stock, query) }))
         .filter((group) => group.rows.length > 0)
     : [];
+  const owner = page.audience === 'owner';
   const rows = page.shops.map((shop) => ({
     id: shop.id,
     name: shop.name,
     href: shop.href,
     items: shop.stock.length,
     levels: levelSpan(shop.stock),
+    shopKey: shop.cartKey,
+    stock: shop.stock.map((row) => ({ id: row.id, name: row.name, quantity: row.quantity })),
   }));
   const cell = homebrew ? undefined : 'px-4 py-3';
+  const columns = owner ? 4 : 3;
   const table = searching ? (
     groupedHits.length === 0 ? (
       <p className={homebrew ? 'brew-note' : 'px-4 py-3 text-sm text-muted-foreground'}>No items match</p>
@@ -1254,12 +1328,13 @@ export function ShopFolderDirectory({ id }: { id: string }) {
           <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Shop</th>
           <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Items</th>
           <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Levels</th>
+          {owner ? <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Foundry</th> : null}
         </tr>
       </thead>
       <tbody>
         {rows.length === 0 ? (
           <tr>
-            <td className={homebrew ? undefined : 'px-4 py-3 text-muted-foreground'} colSpan={3}>This folder is empty.</td>
+            <td className={homebrew ? undefined : 'px-4 py-3 text-muted-foreground'} colSpan={columns}>This folder is empty.</td>
           </tr>
         ) : rows.map((row) => (
           <tr className={homebrew ? undefined : 'border-t border-white/10'} key={row.id}>
@@ -1270,6 +1345,11 @@ export function ShopFolderDirectory({ id }: { id: string }) {
             </td>
             <td className={homebrew ? undefined : 'px-4 py-3'}>{row.items}</td>
             <td className={homebrew ? undefined : 'px-4 py-3'}>{row.levels}</td>
+            {owner ? (
+              <td className={cell}>
+                <ShopLootActorButtons compact shopKey={row.shopKey} title={row.name} stock={row.stock} />
+              </td>
+            ) : null}
           </tr>
         ))}
       </tbody>

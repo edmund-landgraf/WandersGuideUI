@@ -25,6 +25,7 @@ export type ShopFoundryPushResult = {
   folder?: { id?: string | null; name?: string | null } | null;
   items?: { action?: string }[];
   errors?: string[];
+  actor?: { id?: string | null; name?: string | null; action?: string } | null;
 };
 
 export type ShopFoundryPushStatus = {
@@ -137,11 +138,22 @@ function formatShopPushResultCore(status: ShopFoundryPushStatus) {
   const updated = (result?.items ?? []).filter((row) => row.action === 'updated').length;
   const skipped = (result?.items ?? []).filter((row) => row.action === 'skipped' || row.action === 'unchanged').length;
   const errors = result?.errors ?? [];
+  const actorAction = result?.actor?.action;
+  const actorLabel = actorAction === 'created'
+    ? 'Loot actor created'
+    : actorAction === 'updated'
+      ? 'Loot actor updated'
+      : actorAction === 'deleted'
+        ? 'Loot actor deleted'
+        : actorAction === 'missing'
+          ? 'No loot actor for this shop'
+          : '';
   const parts = [
     folder ? `Folder ${folder}` : '',
     created ? `${created} created` : '',
     updated ? `${updated} updated` : '',
     skipped ? `${skipped} skipped` : '',
+    actorLabel,
   ].filter(Boolean);
   const summary = parts.join('. ');
   if (errors.length) {
