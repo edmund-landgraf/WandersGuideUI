@@ -25,7 +25,7 @@ export type ShopFoundryPushResult = {
   folder?: { id?: string | null; name?: string | null } | null;
   items?: { action?: string }[];
   errors?: string[];
-  actor?: { id?: string | null; name?: string | null; action?: string } | null;
+  actor?: { id?: string | null; name?: string | null; action?: string; items?: number } | null;
 };
 
 export type ShopFoundryPushStatus = {
@@ -139,10 +139,12 @@ function formatShopPushResultCore(status: ShopFoundryPushStatus) {
   const skipped = (result?.items ?? []).filter((row) => row.action === 'skipped' || row.action === 'unchanged').length;
   const errors = result?.errors ?? [];
   const actorAction = result?.actor?.action;
+  const held = result?.actor?.items;
+  const heldLabel = typeof held === 'number' ? ` (${held} in the actor)` : '';
   const actorLabel = actorAction === 'created'
-    ? 'Loot actor created'
+    ? `Loot actor created${heldLabel}`
     : actorAction === 'updated'
-      ? 'Loot actor updated'
+      ? `Loot actor updated${heldLabel}`
       : actorAction === 'deleted'
         ? 'Loot actor deleted'
         : actorAction === 'missing'
