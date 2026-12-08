@@ -562,7 +562,7 @@ Each of these would need a new server tool.
 
 ## Appendix: tool reference (snapshot)
 
-These lists are the earlier 95-tool snapshot. They omit later tools (`choose_many`, companions, shops, `set_character_visibility`). Parameters and the current 120-tool list are in `docs/mcp-tool-directory-95.md`.
+These lists are the earlier 95-tool snapshot. They omit later tools (`choose_many`, companions, shops, `set_character_visibility`). Parameters and the current 122-tool list are in `docs/mcp-tool-directory-95.md`.
 
 **Campaign, encounter and combat (34).**
 - Read: `get_profile`, `get_campaign_owner_contacts`, `list_campaign_characters`.

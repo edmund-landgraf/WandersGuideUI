@@ -1,10 +1,8 @@
-| `set_character_art` | write | Sets `details.image_url` (portrait) and/or `details.background_image_url`. Prefer `portraitAttachment` / `backgroundAttachment` for remote MCP uploads (up to 2 MB each). `portraitData` / `backgroundData` are base64, but the full remote MCP JSON request is limited to 64 KiB. Storage failures return `data.storageDiagnostics`. Owner only | `characterId` (+ attachment, URL or image data) |
-
 The filename keeps the old "95" count. This file is the current catalog. The count in the heading matches `tools/list` from `createTacticsMcpServer`.
 
-Checked Nov 30, 2026 against `READ_TOOLS` / `WRITE_TOOLS` in `src/server.ts`.
+Checked Dec 8, 2026 against `READ_TOOLS` / `WRITE_TOOLS` in `src/server.ts`.
 
-**120 tools: 50 require `read`, 70 require `write`.** `tools/list` returns every tool for any token; scope is enforced at call time. The 20 encounter tools marked **GM** require `view: "gm"`. Groups: campaign / encounter / combat (27), character (31), homebrew `wgui_ext_hb_*` (30), shops (18), campaign/encounter writes (10), plus the remaining campaign tools in the first section. Supersedes [mcp-tool-directory.md](./mcp-tool-directory.md) (61 tools, Oct 27). See [adr-oauth.md](./adr-oauth.md).
+**122 tools: 51 require `read`, 71 require `write`.** `tools/list` returns every tool for any token; scope is enforced at call time. The 20 encounter tools marked **GM** require `view: "gm"`. Groups: campaign / encounter / combat (27), character (37), homebrew `wgui_ext_hb_*` (30), shops (18), campaign/encounter writes (10), plus the remaining campaign tools in the first section. Supersedes [mcp-tool-directory.md](./mcp-tool-directory.md) (61 tools, Oct 27). See [adr-oauth.md](./adr-oauth.md).
 
 Common encounter params: `campaignId`, `encounterId`, and for per-combatant tools `combatantId`.
 
@@ -40,7 +38,7 @@ Common encounter params: `campaignId`, `encounterId`, and for per-combatant tool
 | `get_character` | read · GM | PC inventory, notes, details, log | `view`, ids, `combatantId` |
 | `get_monster` | read · GM | Creature inventory, notes, details, log | `view`, ids, `combatantId` |
 
-## Character (30: 8 read, 22 write)
+## Character (37: 9 read, 28 write)
 
 | Tool | Scope | What it does / returns | Required params |
 | --- | --- | --- | --- |
@@ -49,6 +47,8 @@ Common encounter params: `campaignId`, `encounterId`, and for per-combatant tool
 | `export_character` | read | Export as JSON (slim/full) or PDF; owner or campaign GM | `characterId` |
 | `get_character_row` | read | Reads a character via find-character (`full` returns row). Summary includes `image_url`, `background_image_url`, and `visibility` (`public` or `private`) | none (`id`, `user_id`, `campaignId`) |
 | `get_character_notes` | read | `notes.pages` (name, icon, color, shared, contents, text) for the owner | `characterId` |
+| `get_character_info` | read | `details.info` biography: appearance, personality, alignment, beliefs, age, height, weight, gender, pronouns, faction, ethnicity, nationality, birthplace. Empty keys are null | `characterId` |
+| `set_character_info` | write | Merges those biography keys into `details.info` via `update-character`. Omitted keys stay, including reputation and organized play. `null` or `""` removes a key. Other `details` keys stay. Owner only | `characterId` (+ at least one field) |
 | `set_character_notes` | write | Append or replace one `notes.pages` entry. Owner only | `characterId`, `mode` (`append`/`replace`), `text` |
 | `set_character_visibility` | write | Sets `options.is_public`. `public` makes the sheet viewable by anyone with the sheet link; `private` keeps it to the owner and campaign. Other option keys are kept. Owner only | `characterId`, `visibility` (`public`/`private`) |
 | `add_character_note` | write | Inserts one `{ name, icon, color, contents }` page. Owner only | `characterId`, `title`, `contents` (`position` optional) |
