@@ -33,6 +33,13 @@ export default function ShopsPanel(props: {
 
   return (
     <Box h={props.panelHeight} p='md'>
+      <Stack gap={2} mb='md'>
+        <Title order={3}>Shops are live</Title>
+        <Text c='dimmed' fz='sm'>
+          Create and browse shop inventories, organize stock by category, and open a shop page to review its items.
+          Shop pages support both Export to Foundry and Push to Foundry.
+        </Text>
+      </Stack>
       {error && (
         <Text c='red' fz='sm'>
           {error}
