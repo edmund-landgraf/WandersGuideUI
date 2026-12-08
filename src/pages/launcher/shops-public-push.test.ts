@@ -113,10 +113,12 @@ describe('ShopDocument Foundry push visibility', () => {
       button('Make loot actor').click();
     });
     await act(async () => undefined);
-    const sent = pushMock.mock.calls[0][0] as { lootActor: string; shopKey: string; actorFolder: string };
+    const sent = pushMock.mock.calls[0][0] as { lootActor: string; shopKey: string; actorFolder: string; folder: string; itemFolder: string };
     expect(sent.lootActor).toBe('upsert');
     expect(sent.shopKey).toBe('public-token');
     expect(sent.actorFolder).toBe("Wanderer's Guide Shops");
+    expect(sent.folder).toBe("Wanderer's Guide Shops");
+    expect(sent.itemFolder).toBe('Test shop');
     expect(host.textContent).toContain('Loot actor created');
   });
 

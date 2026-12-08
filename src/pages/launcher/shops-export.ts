@@ -63,7 +63,7 @@ export function abbreviatedShopName(title: string) {
 }
 
 /** Folder notes are free text. Drop path and control characters before they reach Foundry. */
-export function sanitizeShopFolderNote(note: string) {
+export function sanitizeShopFolderNote(note: string, max = 40) {
   return note
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -71,7 +71,7 @@ export function sanitizeShopFolderNote(note: string) {
     .replace(/[\\/:*?"<>|]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 40);
+    .slice(0, max);
 }
 
 /** One loot actor per shop, filed under Actors in this folder. */
@@ -285,6 +285,8 @@ export function shopLootActorManifest(
     ...manifest,
     encounterId: key || manifest.encounterId,
     folder: SHOP_LOOT_ACTOR_FOLDER,
+    // Items sit in a child of Wanderer's Guide Shops named for this shop.
+    itemFolder: sanitizeShopFolderNote(label, 80) || 'Shop',
     lootActor: 'upsert' as const,
     shopKey: key,
     actorFolder: SHOP_LOOT_ACTOR_FOLDER,
