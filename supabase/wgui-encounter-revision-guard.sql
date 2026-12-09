@@ -35,7 +35,7 @@ begin
   if supplied_revision <> old_revision and supplied_revision <> old_revision + 1 then
     raise exception 'Encounter changed in another browser. Reload it and retry.' using errcode = '40001';
   end if;
-  new.meta_data := jsonb_set(incoming, '{encounter_revision}', to_jsonb(old_revision + 1), true);
+  new.meta_data := jsonb_set(incoming, '{encounter_revision}', to_jsonb(old_revision + 1), true)::json;
   return new;
 end;
 $$;
@@ -87,8 +87,8 @@ begin
     icon=case when p_patch ? 'icon' then p_patch->>'icon' else e.icon end,
     color=case when p_patch ? 'color' then p_patch->>'color' else e.color end,
     campaign_id=destination_campaign,
-    combatants=case when p_patch ? 'combatants' then p_patch->'combatants' else e.combatants end,
-    meta_data=next_meta
+    combatants=(case when p_patch ? 'combatants' then p_patch->'combatants' else to_jsonb(e.combatants) end)::json,
+    meta_data=next_meta::json
     where id=e.id returning * into e;
   if (e.meta_data->>'encounter_revision')::bigint is distinct from actual_revision+1 then
     raise exception 'Encounter revision guard is unavailable' using errcode='55000';
