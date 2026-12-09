@@ -11,6 +11,12 @@ import {
   type FoundryIdentitySeed,
 } from '@import/foundry/foundry-identity';
 import {
+  buildFoundryLoadoutSeed,
+  foundryLoadoutSummary,
+  mergeLoadoutIntoUpdatePatch,
+  type FoundryLoadoutSeed,
+} from '@import/foundry/foundry-loadout';
+import {
   FoundryListRow,
   SinglePcPlan,
   findImportedCharacter,
@@ -70,7 +76,23 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
   const [plans, setPlans] = useState<SinglePcPlan[]>([]);
   const [actors, setActors] = useState<Record<string, Record<string, unknown>>>({});
   const [identitySeeds, setIdentitySeeds] = useState<Record<string, FoundryIdentitySeed>>({});
+  const [loadoutSeeds, setLoadoutSeeds] = useState<Record<string, FoundryLoadoutSeed>>({});
   const [links, setLinks] = useState<Record<string, { wgId?: unknown; host?: unknown }>>({});
+
+  function importUpdatePatch(
+    seed: FoundryIdentitySeed | null,
+    loadout: FoundryLoadoutSeed | null,
+    existing?: Character,
+  ) {
+    const base = seed && hasFoundryIdentityContent(seed)
+      ? foundryIdentityUpdatePatch(seed, existing)
+      : {};
+    return mergeLoadoutIntoUpdatePatch(base, loadout);
+  }
+
+  function hasImportWritePatch(patch: Record<string, unknown>) {
+    return Object.keys(patch).some((key) => key !== 'id');
+  }
 
   async function connect() {
     setBusy(true);
@@ -141,6 +163,7 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
       const next: SinglePcPlan[] = [];
       const nextActors: Record<string, Record<string, unknown>> = {};
       const nextSeeds: Record<string, FoundryIdentitySeed> = {};
+      const nextLoadouts: Record<string, FoundryLoadoutSeed> = {};
       const nextLinks: Record<string, { wgId?: unknown; host?: unknown }> = {};
       const assetOrigin = foundryOriginForAssets();
       for (const row of targets) {
@@ -149,10 +172,12 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
         nextActors[read.plan.actorId] = read.actor;
         nextLinks[read.plan.actorId] = read.link;
         nextSeeds[read.plan.actorId] = await buildFoundryIdentitySeed(read.actor, assetOrigin);
+        nextLoadouts[read.plan.actorId] = await buildFoundryLoadoutSeed(read.actor);
       }
       setPlans(next);
       setActors(nextActors);
       setIdentitySeeds(nextSeeds);
+      setLoadoutSeeds(nextLoadouts);
       setLinks(nextLinks);
       setStep('review');
     } catch (cause) {
@@ -179,20 +204,25 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
             ? `${plan.name ?? 'A character'} is linked to a different Wanderer's Guide server. Nothing was written.`
             : `The linked Wanderer's Guide character for ${plan.name ?? 'a character'} was not found. Nothing was created.`);
         }
+        const assetOrigin = foundryOriginForAssets();
         const seed = identitySeeds[plan.actorId] ?? (actors[plan.actorId]
-          ? await buildFoundryIdentitySeed(actors[plan.actorId], foundryOriginForAssets())
+          ? await buildFoundryIdentitySeed(actors[plan.actorId], assetOrigin)
+          : null);
+        const loadout = loadoutSeeds[plan.actorId] ?? (actors[plan.actorId]
+          ? await buildFoundryLoadoutSeed(actors[plan.actorId])
           : null);
         if (found.action === 'update') {
           const existing = found.character as Character;
           const needsIdentity = seed && !isPlayable(existing);
-          if (needsIdentity) {
+          const patch = importUpdatePatch(needsIdentity ? seed : null, loadout, existing);
+          if (needsIdentity && hasImportWritePatch(patch)) {
             if (lookup().action !== 'update') throw new Error('The link changed before confirm. Nothing was created.');
             await phase1Request('update-character', {
               id: existing.id,
               ...(plan.name ? { name: plan.name } : {}),
               ...(plan.level != null ? { level: plan.level } : {}),
               meta_data: foundryMeta(plan, existing.meta_data ?? undefined),
-              ...foundryIdentityUpdatePatch(seed, existing),
+              ...patch,
             }, accessToken);
             updated += 1;
           } else {
@@ -211,11 +241,12 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
           const decision = planImportWrite(plan, undefined);
           if (decision.action !== 'create') throw new Error(decision.action === 'reject' ? `${plan.name ?? 'A character'}: ${decision.message}` : 'Nothing was created.');
           const createdRow = await phase1Request<Character>('create-character', decision.body, accessToken);
-          if (seed && hasFoundryIdentityContent(seed)) {
+          const patch = importUpdatePatch(seed, loadout, createdRow);
+          if (hasImportWritePatch(patch)) {
             await phase1Request('update-character', {
               id: createdRow.id,
               meta_data: foundryMeta(plan, createdRow.meta_data ?? undefined),
-              ...foundryIdentityUpdatePatch(seed, createdRow),
+              ...patch,
             }, accessToken);
           }
           created += 1;
@@ -377,7 +408,10 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
                       {identitySeeds[plan.actorId] ? (
                         <p className='mt-1 text-p1-muted'>{foundryIdentitySummary(identitySeeds[plan.actorId])}</p>
                       ) : null}
-                      <p className='mt-1 text-xs text-p1-muted'>Full Foundry JSON is kept in the import record. Feats, gear, and heritage choices still need builder picks when not auto-matched.</p>
+                      {loadoutSeeds[plan.actorId] ? (
+                        <p className='mt-1 text-p1-muted'>{foundryLoadoutSummary(loadoutSeeds[plan.actorId])}</p>
+                      ) : null}
+                      <p className='mt-1 text-xs text-p1-muted'>Biography and GM notes are not sent by the Foundry module. Full JSON is kept under meta_data.foundry for anything else.</p>
                     </>
                   )}
                 </div>

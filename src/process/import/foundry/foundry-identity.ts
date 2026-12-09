@@ -90,10 +90,28 @@ export async function buildFoundryIdentitySeed(
   if (portrait) details.image_url = portrait;
 
   const system = actor.system as { details?: Record<string, unknown>; attributes?: { hp?: { value?: unknown } }; resources?: { heroPoints?: { value?: unknown } } } | undefined;
-  const gender = (system?.details?.gender as { value?: unknown } | undefined)?.value;
-  if (typeof gender === 'string' && gender.trim()) {
-    details.info = { ...(details.info ?? {}), gender: gender.trim() };
+  const rawDetails = system?.details ?? {};
+  const readDetail = (key: string) => {
+    const value = (rawDetails as Record<string, { value?: unknown } | unknown>)[key];
+    if (value && typeof value === 'object' && value !== null && 'value' in value) {
+      const inner = (value as { value?: unknown }).value;
+      return typeof inner === 'string' && inner.trim() ? inner.trim() : undefined;
+    }
+    return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+  };
+  const info: NonNullable<Character['details']>['info'] = { ...(details.info ?? {}) };
+  for (const [from, to] of [
+    ['gender', 'gender'],
+    ['age', 'age'],
+    ['height', 'height'],
+    ['weight', 'weight'],
+    ['ethnicity', 'ethnicity'],
+    ['nationality', 'nationality'],
+  ] as const) {
+    const value = readDetail(from);
+    if (value) info[to] = value;
   }
+  if (Object.keys(info).length) details.info = info;
 
   for (const [slot, row] of [
     ['ancestry', ancestryRow],

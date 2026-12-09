@@ -1,0 +1,173 @@
+import { COMMON_CORE_ID } from '@constants/data';
+import { fetchContent } from '@content/content-store';
+import { getConditionByName } from '@conditions/condition-handler';
+import type { Character, Condition, InventoryItem, Item } from '@schemas/content';
+import { foundryActorItems } from './foundry-identity';
+
+const GEAR_TYPES = new Set(['weapon', 'armor', 'equipment', 'consumable', 'backpack']);
+
+type FoundryGearItem = {
+  _id?: unknown;
+  type?: unknown;
+  name?: unknown;
+  system?: {
+    containerId?: unknown;
+    quantity?: { value?: unknown };
+    equipped?: { carryType?: unknown; invested?: unknown };
+  };
+};
+
+function exactItemName(rows: Item[], name: string): Item | null {
+  const matches = rows.filter(
+    (row) => row.name.localeCompare(name, undefined, { sensitivity: 'accent' }) === 0,
+  );
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function readQuantity(item: FoundryGearItem): number | undefined {
+  const value = item.system?.quantity;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value && typeof value === 'object' && 'value' in value) {
+    const inner = (value as { value?: unknown }).value;
+    if (typeof inner === 'number' && Number.isFinite(inner)) return inner;
+  }
+  return undefined;
+}
+
+function isEquipped(item: FoundryGearItem): boolean {
+  const carry = item.system?.equipped?.carryType;
+  return carry === 'worn' || carry === 'held' || carry === 'stowed';
+}
+
+function cloneInventoryItem(catalog: Item, foundry: FoundryGearItem): InventoryItem {
+  const item = structuredClone(catalog);
+  const quantity = readQuantity(foundry);
+  if (item.meta_data && quantity != null && quantity > 1) {
+    item.meta_data.quantity = quantity;
+  }
+  if (item.meta_data) item.meta_data.hp = item.meta_data.hp_max;
+  return {
+    id: crypto.randomUUID(),
+    item,
+    is_formula: false,
+    is_equipped: isEquipped(foundry),
+    is_invested: foundry.system?.equipped?.invested === true,
+    is_implanted: false,
+    container_contents: [],
+  };
+}
+
+export type FoundryLoadoutSeed = {
+  inventory?: Character['inventory'];
+  conditions?: Condition[];
+  matchedItems: string[];
+  unresolvedItems: { name: string; reason: string }[];
+  featLabels: string[];
+};
+
+export async function buildFoundryLoadoutSeed(
+  actor: Record<string, unknown>,
+  contentSources: number[] = [COMMON_CORE_ID],
+): Promise<FoundryLoadoutSeed> {
+  const gear = foundryActorItems(actor).filter((row) => GEAR_TYPES.has(String(row.type ?? ''))) as FoundryGearItem[];
+  const byId = new Map<string, FoundryGearItem>();
+  for (const row of gear) {
+    const id = typeof row._id === 'string' ? row._id : '';
+    if (id) byId.set(id, row);
+  }
+
+  const resolved = new Map<string, { foundry: FoundryGearItem; catalog: Item }>();
+  const matchedItems: string[] = [];
+  const unresolvedItems: FoundryLoadoutSeed['unresolvedItems'] = [];
+
+  for (const row of gear) {
+    const name = typeof row.name === 'string' ? row.name.trim() : '';
+    if (!name) continue;
+    const rows = await fetchContent<Item>('item', { name, content_sources: contentSources }, { skipCache: true });
+    const exact = exactItemName(rows, name);
+    const id = typeof row._id === 'string' ? row._id : name;
+    if (exact) {
+      resolved.set(id, { foundry: row, catalog: exact });
+      if (!matchedItems.includes(name)) matchedItems.push(name);
+    } else if (rows.length > 1) {
+      unresolvedItems.push({ name, reason: `${rows.length} catalog rows match "${name}"` });
+    } else {
+      unresolvedItems.push({ name, reason: `"${name}" is not in your enabled books` });
+    }
+  }
+
+  const built = new Map<string, InventoryItem>();
+  for (const [id, { foundry, catalog }] of resolved) {
+    built.set(id, cloneInventoryItem(catalog, foundry));
+  }
+
+  const roots: InventoryItem[] = [];
+  for (const [id, { foundry }] of resolved) {
+    const entry = built.get(id);
+    if (!entry) continue;
+    const containerId = typeof foundry.system?.containerId === 'string' ? foundry.system.containerId : '';
+    if (containerId && built.has(containerId)) {
+      const parent = built.get(containerId);
+      if (parent) {
+        parent.container_contents = [...(parent.container_contents ?? []), entry].sort((a, b) =>
+          a.item.name.localeCompare(b.item.name),
+        );
+      }
+    } else {
+      roots.push(entry);
+    }
+  }
+
+  roots.sort((a, b) => a.item.name.localeCompare(b.item.name));
+
+  const conditions: Condition[] = [];
+  for (const row of foundryActorItems(actor)) {
+    if (row.type !== 'condition') continue;
+    const name = typeof row.name === 'string' ? row.name.trim() : '';
+    if (!name) continue;
+    const condition = getConditionByName(name);
+    if (condition) conditions.push(condition);
+  }
+
+  const featLabels = foundryActorItems(actor)
+    .filter((row) => row.type === 'feat')
+    .map((row) => (typeof row.name === 'string' ? row.name.trim() : ''))
+    .filter(Boolean);
+
+  const inventory = matchedItems.length
+    ? { coins: { cp: 0, sp: 0, gp: 0, pp: 0 }, items: roots }
+    : undefined;
+
+  return { inventory, conditions: conditions.length ? conditions : undefined, matchedItems, unresolvedItems, featLabels };
+}
+
+export function foundryLoadoutSummary(seed: FoundryLoadoutSeed): string {
+  const parts: string[] = [];
+  if (seed.matchedItems.length) {
+    parts.push(`Gear: ${seed.matchedItems.length} item${seed.matchedItems.length === 1 ? '' : 's'} matched (${seed.matchedItems.slice(0, 6).join(', ')}${seed.matchedItems.length > 6 ? '…' : ''}).`);
+  }
+  if (seed.featLabels.length) {
+    parts.push(`${seed.featLabels.length} feats are still in Foundry only; builder feat slots are not auto-filled yet.`);
+  }
+  if (seed.unresolvedItems.length) {
+    parts.push(`Unresolved gear: ${seed.unresolvedItems.slice(0, 4).map((row) => row.name).join(', ')}${seed.unresolvedItems.length > 4 ? '…' : ''}.`);
+  }
+  if (seed.conditions?.length) {
+    parts.push(`Conditions copied: ${seed.conditions.map((row: Condition) => row.name).join(', ')}.`);
+  }
+  return parts.join(' ');
+}
+
+export function mergeLoadoutIntoUpdatePatch(
+  patch: Record<string, unknown>,
+  loadout: FoundryLoadoutSeed | null | undefined,
+): Record<string, unknown> {
+  if (!loadout) return patch;
+  const next = { ...patch };
+  if (loadout.inventory) next.inventory = loadout.inventory;
+  if (loadout.conditions?.length) {
+    const prevDetails = next.details && typeof next.details === 'object' ? (next.details as Record<string, unknown>) : {};
+    next.details = { ...prevDetails, conditions: loadout.conditions };
+  }
+  return next;
+}
