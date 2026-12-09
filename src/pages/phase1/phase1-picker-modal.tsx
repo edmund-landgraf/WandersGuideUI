@@ -180,6 +180,7 @@ export function Phase1PickerModal<T>({
               className='h-9 w-full border border-p1-border bg-p1-inset pl-9 pr-3 text-sm outline-none placeholder:text-p1-faint focus:border-p1-accent/60'
             />
           </div>
+          {toolbar}
           <div className='mt-2 flex flex-wrap justify-center gap-0.5' role='group' aria-label='Filter by first letter'>
             <LetterButton active={!letter} onClick={() => setLetter(null)}>
               All
@@ -213,7 +214,6 @@ export function Phase1PickerModal<T>({
               })}
             </div>
           )}
-          {toolbar}
         </div>
         <div className={`flex min-h-0 flex-1 ${aside ? 'flex-row' : 'flex-col'}`}>
           <div ref={listRef} className={`min-h-0 flex-1 overflow-y-auto ${aside ? 'border-r border-p1-border md:max-w-md' : ''}`}>
