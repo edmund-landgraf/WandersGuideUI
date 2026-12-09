@@ -5,9 +5,11 @@ import { useState } from 'react';
 import { findBuilderCharacter, planBuilderUpdate } from '@import/foundry/builder-delta.mjs';
 import {
   buildFoundryIdentitySeed,
+  foundryIdentityHintSources,
   foundryIdentitySummary,
   foundryIdentityUpdatePatch,
   hasFoundryIdentityContent,
+  shouldApplyFoundryIdentitySeed,
   type FoundryIdentitySeed,
 } from '@import/foundry/foundry-identity';
 import { persistFoundryPortraitUrl } from '@import/foundry/foundry-portrait';
@@ -195,7 +197,11 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
         next.push(read.plan);
         nextActors[read.plan.actorId] = read.actor;
         nextLinks[read.plan.actorId] = read.link;
-        nextSeeds[read.plan.actorId] = await buildFoundryIdentitySeed(read.actor, assetOrigin);
+        const existing = linkedCharacter(characters, read.plan.worldId, read.plan.actorId);
+        const hintSources = foundryIdentityHintSources(
+          existing ? (characters.find((row) => row.id === existing.id) as Character | undefined) : undefined,
+        );
+        nextSeeds[read.plan.actorId] = await buildFoundryIdentitySeed(read.actor, assetOrigin, hintSources);
         nextLoadouts[read.plan.actorId] = await buildFoundryLoadoutSeed(read.actor);
       }
       setPlans(next);
@@ -229,8 +235,10 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
             : `The linked Wanderer's Guide character for ${plan.name ?? 'a character'} was not found. Nothing was created.`);
         }
         const assetOrigin = foundryOriginForAssets();
+        const linked = found.action === 'update' ? (found.character as Character) : undefined;
+        const hintSources = foundryIdentityHintSources(linked);
         let seed: FoundryIdentitySeed | null = identitySeeds[plan.actorId] ?? (actors[plan.actorId]
-          ? await buildFoundryIdentitySeed(actors[plan.actorId], assetOrigin)
+          ? await buildFoundryIdentitySeed(actors[plan.actorId], assetOrigin, hintSources)
           : null);
         seed = await seedWithUploadedPortrait(seed, assetOrigin);
         const loadout = loadoutSeeds[plan.actorId] ?? (actors[plan.actorId]
@@ -238,7 +246,7 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
           : null);
         if (found.action === 'update') {
           const existing = found.character as Character;
-          const needsIdentity = seed && !isPlayable(existing);
+          const needsIdentity = shouldApplyFoundryIdentitySeed(seed, existing, isPlayable(existing));
           let patch = importUpdatePatch(needsIdentity ? seed : null, loadout, existing);
           if (!needsIdentity) {
             patch = { ...patch, ...foundryPortraitReimportPatch(seed, existing) };

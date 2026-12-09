@@ -19,29 +19,90 @@ export function foundryItemByType(actor: Record<string, unknown>, type: string):
   return foundryActorItems(actor).find((item) => item.type === type);
 }
 
-function exactNameMatch<T extends { name: string }>(rows: T[], name: string): T | null {
-  const matches = rows.filter(
-    (row) => row.name.localeCompare(name, undefined, { sensitivity: 'accent' }) === 0,
-  );
-  if (matches.length === 1) return matches[0];
-  return null;
+function exactNameMatches<T extends { name: string }>(rows: T[], name: string): T[] {
+  return rows.filter((row) => row.name.localeCompare(name, undefined, { sensitivity: 'accent' }) === 0);
 }
 
-async function resolveCatalogRow<T extends { id: number; name: string }>(
+/** When Foundry already chose a name, prefer Remaster/core rows over duplicate homonyms. */
+export function pickFoundryCatalogRow<T extends { id: number; name: string; content_source_id?: number }>(
+  matches: T[],
+  preferSources: number[],
+): T | null {
+  if (!matches.length) return null;
+  if (matches.length === 1) return matches[0];
+  const prefer = new Set<number>([COMMON_CORE_ID, ...preferSources]);
+  const inPrefer = matches.filter(
+    (row) => row.content_source_id != null && prefer.has(row.content_source_id),
+  );
+  if (inPrefer.length === 1) return inPrefer[0];
+  const pool = inPrefer.length ? inPrefer : matches;
+  const core = pool.filter((row) => row.content_source_id === COMMON_CORE_ID);
+  if (core.length === 1) return core[0];
+  return [...pool].sort((left, right) => left.id - right.id)[0] ?? null;
+}
+
+export function foundryIdentityHintSources(
+  existing?: Pick<Character, 'content_sources'>,
+  extra: number[] = [],
+): number[] {
+  return [...new Set<number>([COMMON_CORE_ID, ...(existing?.content_sources?.enabled ?? []), ...extra])];
+}
+
+function identityMatchedSourceIds(seed: FoundryIdentitySeed): number[] {
+  const ids: number[] = [];
+  for (const slot of ['ancestry', 'background', 'class'] as const) {
+    const row = seed.details[slot];
+    if (row && typeof row === 'object' && 'content_source_id' in row) {
+      const sourceId = (row as { content_source_id?: unknown }).content_source_id;
+      if (typeof sourceId === 'number') ids.push(sourceId);
+    }
+  }
+  return ids;
+}
+
+async function resolveCatalogRow<T extends { id: number; name: string; content_source_id?: number }>(
   kind: FoundryIdentitySlot,
   item: FoundryItem | undefined,
   contentSources: number[],
 ): Promise<{ option: T | null; label: string | null; reason: string | null }> {
   const name = typeof item?.name === 'string' ? item.name.trim() : '';
   if (!item || !name) return { option: null, label: null, reason: null };
-  const rows = await fetchContent<T>(kind, { name, content_sources: contentSources }, { skipCache: true });
-  const exact = exactNameMatch(rows, name);
-  if (exact) return { option: exact, label: name, reason: null };
-  if (rows.length > 1) {
-    return { option: null, label: name, reason: `${rows.length} catalog rows match "${name}"` };
+
+  const tryResolve = async (filterSources: number[] | undefined) => {
+    const rows = await fetchContent<T>(
+      kind,
+      filterSources ? { name, content_sources: filterSources } : { name },
+      { skipCache: true },
+    );
+    const matches = exactNameMatches(rows, name);
+    return pickFoundryCatalogRow(matches, contentSources);
+  };
+
+  let option = await tryResolve(contentSources);
+  if (!option) option = await tryResolve(undefined);
+
+  if (option) return { option, label: name, reason: null };
+
+  const scoped = await fetchContent<T>(kind, { name, content_sources: contentSources }, { skipCache: true });
+  const scopedMatches = exactNameMatches(scoped, name);
+  if (scopedMatches.length > 1) {
+    return { option: null, label: name, reason: `${scopedMatches.length} catalog rows match "${name}"` };
   }
-  if (rows.length === 1 && rows[0].name === name) return { option: rows[0], label: name, reason: null };
   return { option: null, label: name, reason: `"${name}" is not in your enabled books` };
+}
+
+export function shouldApplyFoundryIdentitySeed(
+  seed: FoundryIdentitySeed | null,
+  existing: Pick<Character, 'details'> | undefined,
+  playable: boolean,
+): boolean {
+  if (!seed || !hasFoundryIdentityContent(seed)) return false;
+  if (!playable) return true;
+  const details = existing?.details;
+  if (seed.details.class && !details?.class) return true;
+  if (seed.details.background && !details?.background) return true;
+  if (seed.details.ancestry && !details?.ancestry) return true;
+  return false;
 }
 
 const FOUNDRY_DEFAULT_PORTRAIT = /default-icons\/(character|npc)\.svg$/i;
@@ -191,7 +252,10 @@ export function foundryIdentityUpdatePatch(
   return {
     details: { ...(existing?.details ?? {}), ...seed.details },
     operation_data: seed.operation_data,
-    content_sources: mergeEnabledContentSources(existing?.content_sources),
+    content_sources: mergeEnabledContentSources(
+      existing?.content_sources,
+      identityMatchedSourceIds(seed),
+    ),
     ...(seed.hp_current != null ? { hp_current: seed.hp_current } : {}),
     ...(seed.hero_points != null ? { hero_points: seed.hero_points } : {}),
   };

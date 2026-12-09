@@ -5,15 +5,27 @@ import {
   foundryItemByType,
   hasFoundryIdentityContent,
   mergeFoundrySeedIntoCreateBody,
+  pickFoundryCatalogRow,
   resolveFoundryPortraitUrl,
+  shouldApplyFoundryIdentitySeed,
 } from './foundry-identity';
 
 vi.mock('@content/content-store', () => ({
-  fetchContent: vi.fn(async (kind: string, data: { name?: string }) => {
+  fetchContent: vi.fn(async (kind: string, data: { name?: string; content_sources?: number[] }) => {
     const name = data.name ?? '';
-    if (kind === 'ancestry' && name === 'Elf') return [{ id: 7, name: 'Elf', content_source_id: 3 }];
+    if (kind === 'ancestry' && name === 'Elf') {
+      return [
+        { id: 7, name: 'Elf', content_source_id: 3 },
+        { id: 70, name: 'Elf', content_source_id: 1 },
+      ];
+    }
     if (kind === 'background' && name === 'Criminal') return [{ id: 8, name: 'Criminal', content_source_id: 3 }];
-    if (kind === 'class' && name === 'Rogue') return [{ id: 9, name: 'Rogue', content_source_id: 3 }];
+    if (kind === 'class' && name === 'Rogue') {
+      return [
+        { id: 9, name: 'Rogue', content_source_id: 3 },
+        { id: 25, name: 'Rogue', content_source_id: 1 },
+      ];
+    }
     return [];
   }),
 }));
@@ -35,6 +47,28 @@ const wanderer = {
 };
 
 describe('foundry identity seed', () => {
+  it('prefers core or hinted sources when homonyms collide', () => {
+    expect(
+      pickFoundryCatalogRow(
+        [
+          { id: 9, name: 'Rogue', content_source_id: 88 },
+          { id: 25, name: 'Rogue', content_source_id: 1 },
+        ],
+        [1],
+      )?.id,
+    ).toBe(25);
+  });
+
+  it('applies identity on re-import when playable but class is missing', async () => {
+    const seed = await buildFoundryIdentitySeed(wanderer, 'https://foundry.example');
+    expect(
+      shouldApplyFoundryIdentitySeed(seed, { details: { ancestry: seed.details.ancestry } }, true),
+    ).toBe(true);
+    expect(
+      shouldApplyFoundryIdentitySeed(seed, { details: seed.details }, true),
+    ).toBe(false);
+  });
+
   it('reads embedded PF2e item types', () => {
     expect(foundryItemByType(wanderer, 'class')?.name).toBe('Rogue');
   });
