@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildFoundryIdentitySeed,
+  foundryIdentityUpdatePatch,
   foundryItemByType,
+  hasFoundryIdentityContent,
   mergeFoundrySeedIntoCreateBody,
   resolveFoundryPortraitUrl,
 } from './foundry-identity';
@@ -58,5 +60,15 @@ describe('foundry identity seed', () => {
     );
     expect(body.operation_data).toEqual({ selections: {} });
     expect(body.content_sources).toEqual({ enabled: [3] });
+  });
+
+  it('builds an update-character patch with merged content sources', async () => {
+    const seed = await buildFoundryIdentitySeed(wanderer, 'https://foundry.example');
+    expect(hasFoundryIdentityContent(seed)).toBe(true);
+    const patch = foundryIdentityUpdatePatch(seed, { content_sources: { enabled: [8, 7] } });
+    expect(patch.content_sources).toEqual({ enabled: expect.arrayContaining([3, 8, 7]) });
+    expect((patch.details as { ancestry?: { name: string } }).ancestry?.name).toBe('Elf');
+    expect(patch.operation_data).toEqual({ selections: {} });
+    expect(patch.hp_current).toBe(17);
   });
 });

@@ -6,7 +6,8 @@ import { findBuilderCharacter, planBuilderUpdate } from '@import/foundry/builder
 import {
   buildFoundryIdentitySeed,
   foundryIdentitySummary,
-  mergeFoundrySeedIntoCreateBody,
+  foundryIdentityUpdatePatch,
+  hasFoundryIdentityContent,
   type FoundryIdentitySeed,
 } from '@import/foundry/foundry-identity';
 import {
@@ -191,10 +192,7 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
               ...(plan.name ? { name: plan.name } : {}),
               ...(plan.level != null ? { level: plan.level } : {}),
               meta_data: foundryMeta(plan, existing.meta_data ?? undefined),
-              details: { ...(existing.details ?? {}), ...seed.details },
-              operation_data: seed.operation_data,
-              ...(seed.hp_current != null ? { hp_current: seed.hp_current } : {}),
-              ...(seed.hero_points != null ? { hero_points: seed.hero_points } : {}),
+              ...foundryIdentityUpdatePatch(seed, existing),
             }, accessToken);
             updated += 1;
           } else {
@@ -212,8 +210,14 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
           if (lookup().action !== 'create') throw new Error(`${plan.name ?? 'A character'} already matches a character. Nothing new was created.`);
           const decision = planImportWrite(plan, undefined);
           if (decision.action !== 'create') throw new Error(decision.action === 'reject' ? `${plan.name ?? 'A character'}: ${decision.message}` : 'Nothing was created.');
-          const body = seed ? mergeFoundrySeedIntoCreateBody(decision.body, seed) : decision.body;
-          await phase1Request<Character>('create-character', body, accessToken);
+          const createdRow = await phase1Request<Character>('create-character', decision.body, accessToken);
+          if (seed && hasFoundryIdentityContent(seed)) {
+            await phase1Request('update-character', {
+              id: createdRow.id,
+              meta_data: foundryMeta(plan, createdRow.meta_data ?? undefined),
+              ...foundryIdentityUpdatePatch(seed, createdRow),
+            }, accessToken);
+          }
           created += 1;
         }
         completed.add(plan.actorId);

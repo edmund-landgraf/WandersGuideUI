@@ -129,6 +129,40 @@ export async function buildFoundryIdentitySeed(
   };
 }
 
+export function hasFoundryIdentityContent(seed: FoundryIdentitySeed): boolean {
+  return Boolean(
+    seed.details.ancestry ||
+      seed.details.background ||
+      seed.details.class ||
+      seed.details.image_url ||
+      seed.hp_current != null ||
+      seed.hero_points != null ||
+      (seed.details.info && Object.values(seed.details.info).some((value) => value)),
+  );
+}
+
+/** create-character only seeds name, level, and meta_data; identity is written with update-character. */
+export function mergeEnabledContentSources(
+  existing: Character['content_sources'] | undefined,
+  extra: number[] = [COMMON_CORE_ID],
+): Character['content_sources'] {
+  const enabled = new Set<number>([...extra, ...(existing?.enabled ?? [])]);
+  return { ...(existing ?? {}), enabled: [...enabled] };
+}
+
+export function foundryIdentityUpdatePatch(
+  seed: FoundryIdentitySeed,
+  existing?: Pick<Character, 'details' | 'content_sources'>,
+): Record<string, unknown> {
+  return {
+    details: { ...(existing?.details ?? {}), ...seed.details },
+    operation_data: seed.operation_data,
+    content_sources: mergeEnabledContentSources(existing?.content_sources),
+    ...(seed.hp_current != null ? { hp_current: seed.hp_current } : {}),
+    ...(seed.hero_points != null ? { hero_points: seed.hero_points } : {}),
+  };
+}
+
 export function mergeFoundrySeedIntoCreateBody(
   body: Record<string, unknown>,
   seed: FoundryIdentitySeed,
