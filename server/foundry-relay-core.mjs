@@ -1,5 +1,7 @@
-// In-memory read relay. No outbound requests. Connection codes and session
-// tokens are compared in memory and are not written to the response or logs.
+// In-memory read relay. Browser reads are proxied to the connected Foundry
+// module; static portrait assets may be fetched from the registered world
+// origin only (/foundry-relay/v1/asset). Connection codes and session tokens
+// are compared in memory and are not written to the response or logs.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { scrubActorFlags } from './foundry-actor-scrub.mjs';
 
@@ -11,6 +13,8 @@ const SESSION_MS = 60_000;
 const MAX_SESSIONS = 256;
 const MIN_CODE = 16;
 const MAX_DEPTH = 32;
+const MAX_ASSET_BYTES = 2 * 1024 * 1024;
+const ASSET_PATH = /^\/[A-Za-z0-9/_.\- %()+]+$/;
 
 const ID_TEXT = /^[A-Za-z0-9]{1,32}$/;
 // World IDs are package slugs, not actor/folder document IDs.
@@ -364,6 +368,92 @@ export function createFoundryRelay({ allowOrigins = [], log = () => {} } = {}) {
     send(res, 200, { ok: true }, req);
   }
 
+  function assetRequestPath(value) {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.length > 500) return null;
+    let path = trimmed;
+    if (!path.startsWith('/')) path = `/${path}`;
+    if (path.includes('..') || path.includes('\\') || !ASSET_PATH.test(path)) return null;
+    return path;
+  }
+
+  async function browserAsset(req, res) {
+    const body = await readBody(req, MAX_BROWSER_BODY);
+    const origin = worldOrigin(body.origin);
+    const code = typeof body.code === 'string' ? body.code.trim() : '';
+    const path = assetRequestPath(body.path);
+    if (!origin || !code || !path) {
+      trace('asset-rejected', { reason: 'bad-address' });
+      send(res, 400, { message: 'The Foundry world did not answer.' }, req);
+      return;
+    }
+    const session = sessionFromCode(code, origin);
+    if (!session) {
+      trace('asset-rejected', { reason: 'no-session', origin });
+      send(res, 401, { message: 'Connection code rejected.' }, req);
+      return;
+    }
+    let target;
+    try {
+      target = new URL(path, `${session.origin}/`);
+    } catch {
+      send(res, 400, { message: 'The Foundry world did not answer.' }, req);
+      return;
+    }
+    if (target.origin !== session.origin) {
+      send(res, 400, { message: 'The Foundry world did not answer.' }, req);
+      return;
+    }
+    let response;
+    try {
+      response = await fetch(target, { redirect: 'error', signal: AbortSignal.timeout(8_000) });
+    } catch (error) {
+      trace('asset-rejected', { reason: 'fetch', origin: session.origin });
+      send(res, 502, { message: 'The Foundry world did not answer.' }, req);
+      return;
+    }
+    if (!response.ok) {
+      trace('asset-rejected', { reason: 'status', status: response.status });
+      send(res, 502, { message: 'The Foundry world did not answer.' }, req);
+      return;
+    }
+    const mime = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(mime)) {
+      send(res, 502, { message: 'The Foundry world did not answer.' }, req);
+      return;
+    }
+    const contentLength = Number(response.headers.get('content-length'));
+    if (Number.isFinite(contentLength) && contentLength > MAX_ASSET_BYTES) {
+      send(res, 413, { message: 'The Foundry world did not answer.' }, req);
+      return;
+    }
+    const reader = response.body?.getReader();
+    if (!reader) {
+      send(res, 502, { message: 'The Foundry world did not answer.' }, req);
+      return;
+    }
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const next = await reader.read();
+        if (next.done) break;
+        total += next.value.byteLength;
+        if (total > MAX_ASSET_BYTES) {
+          await reader.cancel();
+          send(res, 413, { message: 'The Foundry world did not answer.' }, req);
+          return;
+        }
+        chunks.push(next.value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    trace('asset', { origin: session.origin, bytes: total });
+    send(res, 200, { mime, data: Buffer.concat(chunks).toString('base64') }, req);
+  }
+
   async function browserRead(req, res, kind) {
     const body = await readBody(req, MAX_BROWSER_BODY);
     const origin = worldOrigin(body.origin);
@@ -433,6 +523,7 @@ export function createFoundryRelay({ allowOrigins = [], log = () => {} } = {}) {
         if (path === '/foundry-relay/v1/respond') return await respond(req, res);
         if (path === '/foundry-relay/v1/characters') return await browserRead(req, res, 'list');
         if (path === '/foundry-relay/v1/actor') return await browserRead(req, res, 'actor');
+        if (path === '/foundry-relay/v1/asset') return await browserAsset(req, res);
         send(res, 404, { message: 'The Foundry world did not answer.' }, req);
       } catch (error) {
         send(res, error.status || 400, { message: 'The Foundry world did not answer.' }, req);

@@ -287,4 +287,34 @@ describe('foundry relay', () => {
       server.close();
     }
   });
+
+  it('fetches portrait bytes only from the registered world origin', async () => {
+    const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (String(url) === `${ORIGIN}/assets/face.png`) {
+        return new Response(png, { status: 200, headers: { 'content-type': 'image/png' } });
+      }
+      return originalFetch(url, init);
+    };
+    const { server, base } = await listen(createFoundryRelay());
+    try {
+      assert.equal((await connect(base)).status, 200);
+      assert.equal(
+        (await post(base, '/foundry-relay/v1/asset', { code: CODE, origin: ORIGIN, path: '../etc' })).status,
+        400,
+      );
+      const asset = await post(base, '/foundry-relay/v1/asset', {
+        code: CODE,
+        origin: ORIGIN,
+        path: '/assets/face.png',
+      });
+      assert.equal(asset.status, 200);
+      assert.equal(asset.json.mime, 'image/png');
+      assert.equal(Buffer.from(asset.json.data, 'base64').length, png.length);
+    } finally {
+      globalThis.fetch = originalFetch;
+      server.close();
+    }
+  });
 });

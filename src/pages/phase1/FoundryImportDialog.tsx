@@ -10,6 +10,7 @@ import {
   hasFoundryIdentityContent,
   type FoundryIdentitySeed,
 } from '@import/foundry/foundry-identity';
+import { persistFoundryPortraitUrl } from '@import/foundry/foundry-portrait';
 import {
   buildFoundryLoadoutSeed,
   foundryLoadoutSummary,
@@ -92,6 +93,29 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
 
   function hasImportWritePatch(patch: Record<string, unknown>) {
     return Object.keys(patch).some((key) => key !== 'id');
+  }
+
+  async function seedWithUploadedPortrait(
+    seed: FoundryIdentitySeed | null,
+    assetOrigin: string,
+  ): Promise<FoundryIdentitySeed | null> {
+    if (!seed?.details.image_url) return seed;
+    const imageUrl = await persistFoundryPortraitUrl(seed.details.image_url, {
+      accessToken,
+      relayUrl: foundryRelayUrl(),
+      foundryOrigin: assetOrigin,
+      code,
+    });
+    if (imageUrl === seed.details.image_url) return seed;
+    return { ...seed, details: { ...seed.details, image_url: imageUrl } };
+  }
+
+  function foundryPortraitReimportPatch(
+    seed: FoundryIdentitySeed | null,
+    existing: Character,
+  ): Record<string, unknown> {
+    if (!seed?.details.image_url) return {};
+    return { details: { ...(existing.details ?? {}), image_url: seed.details.image_url } };
   }
 
   async function connect() {
@@ -205,17 +229,21 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
             : `The linked Wanderer's Guide character for ${plan.name ?? 'a character'} was not found. Nothing was created.`);
         }
         const assetOrigin = foundryOriginForAssets();
-        const seed = identitySeeds[plan.actorId] ?? (actors[plan.actorId]
+        let seed = identitySeeds[plan.actorId] ?? (actors[plan.actorId]
           ? await buildFoundryIdentitySeed(actors[plan.actorId], assetOrigin)
           : null);
+        seed = await seedWithUploadedPortrait(seed, assetOrigin);
         const loadout = loadoutSeeds[plan.actorId] ?? (actors[plan.actorId]
           ? await buildFoundryLoadoutSeed(actors[plan.actorId])
           : null);
         if (found.action === 'update') {
           const existing = found.character as Character;
           const needsIdentity = seed && !isPlayable(existing);
-          const patch = importUpdatePatch(needsIdentity ? seed : null, loadout, existing);
-          if (needsIdentity && hasImportWritePatch(patch)) {
+          let patch = importUpdatePatch(needsIdentity ? seed : null, loadout, existing);
+          if (!needsIdentity) {
+            patch = { ...patch, ...foundryPortraitReimportPatch(seed, existing) };
+          }
+          if (hasImportWritePatch(patch)) {
             if (lookup().action !== 'update') throw new Error('The link changed before confirm. Nothing was created.');
             await phase1Request('update-character', {
               id: existing.id,
@@ -225,7 +253,7 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
               ...patch,
             }, accessToken);
             updated += 1;
-          } else {
+          } else if (needsIdentity) {
             const update = planBuilderUpdate(existing, {
               name: plan.name,
               level: plan.level,

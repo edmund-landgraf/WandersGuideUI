@@ -44,16 +44,32 @@ async function resolveCatalogRow<T extends { id: number; name: string }>(
   return { option: null, label: name, reason: `"${name}" is not in your enabled books` };
 }
 
-export function resolveFoundryPortraitUrl(foundryOrigin: string, actor: Record<string, unknown>): string | undefined {
-  const img = typeof actor.img === 'string' ? actor.img.trim() : '';
-  if (!img) return undefined;
-  if (/^https?:\/\//i.test(img)) return img;
+const FOUNDRY_DEFAULT_PORTRAIT = /default-icons\/(character|npc)\.svg$/i;
+
+function absoluteFoundryAsset(foundryOrigin: string, raw: string): string | undefined {
+  if (!raw) return undefined;
+  if (/^https?:\/\//i.test(raw)) return raw;
   try {
     const base = foundryOrigin.replace(/\/$/, '');
-    return new URL(img, `${base}/`).href;
+    return new URL(raw, `${base}/`).href;
   } catch {
     return undefined;
   }
+}
+
+/** Prefer a custom actor or token image; skip PF2e placeholder SVGs. */
+export function resolveFoundryPortraitUrl(foundryOrigin: string, actor: Record<string, unknown>): string | undefined {
+  const candidates: string[] = [];
+  const img = typeof actor.img === 'string' ? actor.img.trim() : '';
+  if (img && !FOUNDRY_DEFAULT_PORTRAIT.test(img)) candidates.push(img);
+  const token = actor.prototypeToken as { texture?: { src?: unknown } } | undefined;
+  const tokenSrc = typeof token?.texture?.src === 'string' ? token.texture.src.trim() : '';
+  if (tokenSrc && !FOUNDRY_DEFAULT_PORTRAIT.test(tokenSrc)) candidates.push(tokenSrc);
+  for (const raw of candidates) {
+    const absolute = absoluteFoundryAsset(foundryOrigin, raw);
+    if (absolute) return absolute;
+  }
+  return undefined;
 }
 
 function readNumber(value: unknown): number | undefined {
@@ -205,7 +221,7 @@ export function foundryIdentitySummary(seed: FoundryIdentitySeed): string {
     return 'No ancestry, background, or class could be matched from Foundry.';
   }
   const matched = parts.length ? `Matched: ${parts.join(' · ')}.` : '';
-  const portrait = seed.details.image_url ? 'Portrait URL copied from Foundry.' : '';
+  const portrait = seed.details.image_url ? 'Portrait from Foundry; import uploads it to Wanderer\'s Guide.' : '';
   const hp = seed.hp_current != null ? `Current HP ${seed.hp_current} copied.` : '';
   const open = seed.unresolved.length
     ? `Unresolved: ${seed.unresolved.map((row) => `${row.slot} (${row.reason})`).join('; ')}.`

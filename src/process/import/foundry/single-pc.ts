@@ -3,6 +3,7 @@
 /** Browser reads go to the relay, not to a route inside the Foundry module. */
 export const RELAY_CHARACTERS = '/foundry-relay/v1/characters';
 export const RELAY_ACTOR = '/foundry-relay/v1/actor';
+export const RELAY_ASSET = '/foundry-relay/v1/asset';
 
 export const FOUNDRY_CONNECTION_CODE_LENGTH = 16;
 
@@ -108,6 +109,40 @@ export function normalizeFoundryWorldAddress(raw: string): string {
     throw new Error('Enter the Foundry world address without a path.');
   }
   return url.origin;
+}
+
+/** Fetch one static asset from the connected Foundry origin through the relay (no CORS on the browser). */
+export async function foundryRelayFetchAsset(
+  relayUrl: string,
+  origin: string,
+  code: string,
+  path: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ mime: string; data: string }> {
+  const base = relayUrl.trim().replace(/\/$/, '');
+  const world = normalizeFoundryWorldAddress(origin);
+  if (!base || !code.trim() || !path.trim()) throw new Error('The Foundry world did not answer.');
+  let response: Response;
+  try {
+    response = await fetchImpl(`${base}${RELAY_ASSET}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ origin: world, code: code.trim(), path }),
+    });
+  } catch {
+    throw new Error('The Foundry world did not answer.');
+  }
+  if (response.status === 401 || response.status === 403) throw new Error('Connection code rejected.');
+  if (!response.ok) throw new Error('The Foundry world did not answer.');
+  try {
+    const body = (await response.json()) as { mime?: unknown; data?: unknown };
+    if (typeof body.mime !== 'string' || typeof body.data !== 'string') {
+      throw new Error('shape');
+    }
+    return { mime: body.mime, data: body.data };
+  } catch {
+    throw new Error('The Foundry world did not answer.');
+  }
 }
 
 /** Read one list or one actor from the relay. The relay does not fetch `origin`. */

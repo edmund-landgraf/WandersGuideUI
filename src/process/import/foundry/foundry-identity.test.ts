@@ -39,10 +39,14 @@ describe('foundry identity seed', () => {
     expect(foundryItemByType(wanderer, 'class')?.name).toBe('Rogue');
   });
 
-  it('resolves relative portrait URLs against the world origin', () => {
-    expect(resolveFoundryPortraitUrl('https://foundry.example', wanderer)).toBe(
-      'https://foundry.example/systems/pf2e/icons/default-icons/character.svg',
-    );
+  it('skips PF2e placeholder portraits and resolves custom art', () => {
+    expect(resolveFoundryPortraitUrl('https://foundry.example', wanderer)).toBeUndefined();
+    expect(
+      resolveFoundryPortraitUrl('https://foundry.example', {
+        ...wanderer,
+        img: 'assets/wanderer.png',
+      }),
+    ).toBe('https://foundry.example/assets/wanderer.png');
   });
 
   it('maps ancestry, background, and class onto create-character fields', async () => {
