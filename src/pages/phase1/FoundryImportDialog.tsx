@@ -1,14 +1,23 @@
 import { ensurePhase1PublicUser, phase1Request } from '@pages/phase1/phase1-api';
 import { Character } from '@schemas/content';
+import { isPlayable } from '@utils/character';
 import { useState } from 'react';
 import { findBuilderCharacter, planBuilderUpdate } from '@import/foundry/builder-delta.mjs';
+import {
+  buildFoundryIdentitySeed,
+  foundryIdentitySummary,
+  mergeFoundrySeedIntoCreateBody,
+  type FoundryIdentitySeed,
+} from '@import/foundry/foundry-identity';
 import {
   FoundryListRow,
   SinglePcPlan,
   findImportedCharacter,
+  foundryMeta,
   foundryRelayRead,
   foundryRelayUrl,
   generateFoundryConnectionCode,
+  normalizeFoundryWorldAddress,
   partyFolders,
   planImportWrite,
   planSinglePc,
@@ -58,6 +67,8 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [plans, setPlans] = useState<SinglePcPlan[]>([]);
+  const [actors, setActors] = useState<Record<string, Record<string, unknown>>>({});
+  const [identitySeeds, setIdentitySeeds] = useState<Record<string, FoundryIdentitySeed>>({});
   const [links, setLinks] = useState<Record<string, { wgId?: unknown; host?: unknown }>>({});
 
   async function connect() {
@@ -90,7 +101,19 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
     );
     if (!body.actor) throw new Error(`Foundry did not return ${row.name || 'that character'}.`);
     const flags = (body.actor as { flags?: Record<string, { wgId?: unknown; host?: unknown }> }).flags?.['foundry-wanderersguide-import'];
-    return { plan: planSinglePc(body.actor, body.worldId || row.worldId), link: flags ?? {} };
+    return {
+      plan: planSinglePc(body.actor, body.worldId || row.worldId),
+      actor: body.actor as Record<string, unknown>,
+      link: flags ?? {},
+    };
+  }
+
+  function foundryOriginForAssets() {
+    try {
+      return normalizeFoundryWorldAddress(origin);
+    } catch {
+      return origin.trim();
+    }
   }
 
   function matchPlan(plan: SinglePcPlan) {
@@ -115,13 +138,20 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
     setError(null);
     try {
       const next: SinglePcPlan[] = [];
+      const nextActors: Record<string, Record<string, unknown>> = {};
+      const nextSeeds: Record<string, FoundryIdentitySeed> = {};
       const nextLinks: Record<string, { wgId?: unknown; host?: unknown }> = {};
+      const assetOrigin = foundryOriginForAssets();
       for (const row of targets) {
         const read = await readPlan(row);
         next.push(read.plan);
+        nextActors[read.plan.actorId] = read.actor;
         nextLinks[read.plan.actorId] = read.link;
+        nextSeeds[read.plan.actorId] = await buildFoundryIdentitySeed(read.actor, assetOrigin);
       }
       setPlans(next);
+      setActors(nextActors);
+      setIdentitySeeds(nextSeeds);
       setLinks(nextLinks);
       setStep('review');
     } catch (cause) {
@@ -148,21 +178,42 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
             ? `${plan.name ?? 'A character'} is linked to a different Wanderer's Guide server. Nothing was written.`
             : `The linked Wanderer's Guide character for ${plan.name ?? 'a character'} was not found. Nothing was created.`);
         }
+        const seed = identitySeeds[plan.actorId] ?? (actors[plan.actorId]
+          ? await buildFoundryIdentitySeed(actors[plan.actorId], foundryOriginForAssets())
+          : null);
         if (found.action === 'update') {
-          const update = planBuilderUpdate(found.character, {
-            name: plan.name,
-            level: plan.level,
-            meta: { worldId: plan.worldId, actorId: plan.actorId },
-          });
-          if (!update.confirm) throw new Error(`${plan.name ?? 'A character'}: nothing writable changed. Session values were not applied.`);
-          if (lookup().action !== 'update') throw new Error('The link changed before confirm. Nothing was created.');
-          await phase1Request('update-character', update.body, accessToken);
-          updated += 1;
+          const existing = found.character as Character;
+          const needsIdentity = seed && !isPlayable(existing);
+          if (needsIdentity) {
+            if (lookup().action !== 'update') throw new Error('The link changed before confirm. Nothing was created.');
+            await phase1Request('update-character', {
+              id: existing.id,
+              ...(plan.name ? { name: plan.name } : {}),
+              ...(plan.level != null ? { level: plan.level } : {}),
+              meta_data: foundryMeta(plan, existing.meta_data ?? undefined),
+              details: { ...(existing.details ?? {}), ...seed.details },
+              operation_data: seed.operation_data,
+              ...(seed.hp_current != null ? { hp_current: seed.hp_current } : {}),
+              ...(seed.hero_points != null ? { hero_points: seed.hero_points } : {}),
+            }, accessToken);
+            updated += 1;
+          } else {
+            const update = planBuilderUpdate(existing, {
+              name: plan.name,
+              level: plan.level,
+              meta: { worldId: plan.worldId, actorId: plan.actorId },
+            });
+            if (!update.confirm) throw new Error(`${plan.name ?? 'A character'}: nothing writable changed. Session values were not applied.`);
+            if (lookup().action !== 'update') throw new Error('The link changed before confirm. Nothing was created.');
+            await phase1Request('update-character', update.body, accessToken);
+            updated += 1;
+          }
         } else {
           if (lookup().action !== 'create') throw new Error(`${plan.name ?? 'A character'} already matches a character. Nothing new was created.`);
           const decision = planImportWrite(plan, undefined);
           if (decision.action !== 'create') throw new Error(decision.action === 'reject' ? `${plan.name ?? 'A character'}: ${decision.message}` : 'Nothing was created.');
-          await phase1Request<Character>('create-character', decision.body, accessToken);
+          const body = seed ? mergeFoundrySeedIntoCreateBody(decision.body, seed) : decision.body;
+          await phase1Request<Character>('create-character', body, accessToken);
           created += 1;
         }
         completed.add(plan.actorId);
@@ -317,7 +368,13 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
                   ) : rejected ? (
                     <p className='mt-2'>Import needs a string name and a numeric level to create "{plan.name ?? 'this character'}". The other values stay in the leftovers.</p>
                   ) : (
-                    <p className='mt-2'>Import will {verb} "{plan.name ?? 'this character'}"{plan.level != null ? `, level ${plan.level}` : ''}. Other received values are preserved in the Foundry import record.</p>
+                    <>
+                      <p className='mt-2'>Import will {verb} "{plan.name ?? 'this character'}"{plan.level != null ? `, level ${plan.level}` : ''}.</p>
+                      {identitySeeds[plan.actorId] ? (
+                        <p className='mt-1 text-p1-muted'>{foundryIdentitySummary(identitySeeds[plan.actorId])}</p>
+                      ) : null}
+                      <p className='mt-1 text-xs text-p1-muted'>Full Foundry JSON is kept in the import record. Feats, gear, and heritage choices still need builder picks when not auto-matched.</p>
+                    </>
                   )}
                 </div>
               );

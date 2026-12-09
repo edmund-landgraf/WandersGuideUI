@@ -1,0 +1,164 @@
+import { COMMON_CORE_ID } from '@constants/data';
+import { fetchContent } from '@content/content-store';
+import { removeParentSelections } from '@operations/selection-tree';
+import type { Ancestry, Background, Character, Class } from '@schemas/content';
+
+export type FoundryIdentitySlot = 'ancestry' | 'background' | 'class';
+
+type FoundryItem = {
+  type?: unknown;
+  name?: unknown;
+  system?: { slug?: unknown };
+};
+
+export function foundryActorItems(actor: Record<string, unknown>): FoundryItem[] {
+  return Array.isArray(actor.items) ? (actor.items as FoundryItem[]) : [];
+}
+
+export function foundryItemByType(actor: Record<string, unknown>, type: string): FoundryItem | undefined {
+  return foundryActorItems(actor).find((item) => item.type === type);
+}
+
+function exactNameMatch<T extends { name: string }>(rows: T[], name: string): T | null {
+  const matches = rows.filter(
+    (row) => row.name.localeCompare(name, undefined, { sensitivity: 'accent' }) === 0,
+  );
+  if (matches.length === 1) return matches[0];
+  return null;
+}
+
+async function resolveCatalogRow<T extends { id: number; name: string }>(
+  kind: FoundryIdentitySlot,
+  item: FoundryItem | undefined,
+  contentSources: number[],
+): Promise<{ option: T | null; label: string | null; reason: string | null }> {
+  const name = typeof item?.name === 'string' ? item.name.trim() : '';
+  if (!item || !name) return { option: null, label: null, reason: null };
+  const rows = await fetchContent<T>(kind, { name, content_sources: contentSources }, { skipCache: true });
+  const exact = exactNameMatch(rows, name);
+  if (exact) return { option: exact, label: name, reason: null };
+  if (rows.length > 1) {
+    return { option: null, label: name, reason: `${rows.length} catalog rows match "${name}"` };
+  }
+  if (rows.length === 1 && rows[0].name === name) return { option: rows[0], label: name, reason: null };
+  return { option: null, label: name, reason: `"${name}" is not in your enabled books` };
+}
+
+export function resolveFoundryPortraitUrl(foundryOrigin: string, actor: Record<string, unknown>): string | undefined {
+  const img = typeof actor.img === 'string' ? actor.img.trim() : '';
+  if (!img) return undefined;
+  if (/^https?:\/\//i.test(img)) return img;
+  try {
+    const base = foundryOrigin.replace(/\/$/, '');
+    return new URL(img, `${base}/`).href;
+  } catch {
+    return undefined;
+  }
+}
+
+function readNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+export type FoundryIdentitySeed = {
+  details: NonNullable<Character['details']>;
+  operation_data: NonNullable<Character['operation_data']>;
+  hp_current?: number;
+  hero_points?: number;
+  matched: Partial<Record<FoundryIdentitySlot, string>>;
+  unresolved: { slot: FoundryIdentitySlot; label: string; reason: string }[];
+};
+
+/** Map embedded PF2e items onto Wanderer's Guide identity fields when the catalog match is unambiguous. */
+export async function buildFoundryIdentitySeed(
+  actor: Record<string, unknown>,
+  foundryOrigin: string,
+  contentSources: number[] = [COMMON_CORE_ID],
+): Promise<FoundryIdentitySeed> {
+  const [ancestryRow, backgroundRow, classRow] = await Promise.all([
+    resolveCatalogRow<Ancestry>('ancestry', foundryItemByType(actor, 'ancestry'), contentSources),
+    resolveCatalogRow<Background>('background', foundryItemByType(actor, 'background'), contentSources),
+    resolveCatalogRow<Class>('class', foundryItemByType(actor, 'class'), contentSources),
+  ]);
+
+  const details: NonNullable<Character['details']> = {};
+  let selections: Record<string, string> = {};
+  const matched: FoundryIdentitySeed['matched'] = {};
+  const unresolved: FoundryIdentitySeed['unresolved'] = [];
+
+  const portrait = resolveFoundryPortraitUrl(foundryOrigin, actor);
+  if (portrait) details.image_url = portrait;
+
+  const system = actor.system as { details?: Record<string, unknown>; attributes?: { hp?: { value?: unknown } }; resources?: { heroPoints?: { value?: unknown } } } | undefined;
+  const gender = (system?.details?.gender as { value?: unknown } | undefined)?.value;
+  if (typeof gender === 'string' && gender.trim()) {
+    details.info = { ...(details.info ?? {}), gender: gender.trim() };
+  }
+
+  for (const [slot, row] of [
+    ['ancestry', ancestryRow],
+    ['background', backgroundRow],
+    ['class', classRow],
+  ] as const) {
+    if (row.option) {
+      if (slot === 'ancestry') {
+        details.ancestry = row.option as Ancestry;
+        selections = removeParentSelections('ancestry', selections) ?? {};
+      } else if (slot === 'background') {
+        details.background = row.option as Background;
+        selections = removeParentSelections('background', selections) ?? {};
+      } else {
+        details.class = row.option as Class;
+        details.class_archetype = undefined;
+        selections = removeParentSelections('class_', selections) ?? {};
+        selections = removeParentSelections('class-feature', selections) ?? {};
+      }
+      matched[slot] = row.option.name;
+    } else if (row.label && row.reason) {
+      unresolved.push({ slot, label: row.label, reason: row.reason });
+    }
+  }
+
+  return {
+    details,
+    operation_data: { selections },
+    hp_current: readNumber(system?.attributes?.hp?.value),
+    hero_points: readNumber(system?.resources?.heroPoints?.value),
+    matched,
+    unresolved,
+  };
+}
+
+export function mergeFoundrySeedIntoCreateBody(
+  body: Record<string, unknown>,
+  seed: FoundryIdentitySeed,
+): Record<string, unknown> {
+  const prevDetails = body.details && typeof body.details === 'object' ? (body.details as Record<string, unknown>) : {};
+  const merged: Record<string, unknown> = {
+    ...body,
+    details: { ...prevDetails, ...seed.details },
+    operation_data: seed.operation_data,
+    content_sources: body.content_sources ?? { enabled: [COMMON_CORE_ID] },
+  };
+  if (seed.hp_current != null) merged.hp_current = seed.hp_current;
+  if (seed.hero_points != null) merged.hero_points = seed.hero_points;
+  return merged;
+}
+
+export function foundryIdentitySummary(seed: FoundryIdentitySeed): string {
+  const parts = (['ancestry', 'background', 'class'] as const)
+    .map((slot) => seed.matched[slot])
+    .filter(Boolean);
+  if (!parts.length && !seed.unresolved.length && !seed.details.image_url) {
+    return 'No ancestry, background, or class could be matched from Foundry.';
+  }
+  const matched = parts.length ? `Matched: ${parts.join(' · ')}.` : '';
+  const portrait = seed.details.image_url ? 'Portrait URL copied from Foundry.' : '';
+  const hp = seed.hp_current != null ? `Current HP ${seed.hp_current} copied.` : '';
+  const open = seed.unresolved.length
+    ? `Unresolved: ${seed.unresolved.map((row) => `${row.slot} (${row.reason})`).join('; ')}.`
+    : parts.length
+      ? 'Open the builder to finish heritage, feats, and gear.'
+      : '';
+  return [matched, portrait, hp, open].filter(Boolean).join(' ');
+}
