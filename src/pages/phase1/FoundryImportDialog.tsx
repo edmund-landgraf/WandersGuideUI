@@ -229,7 +229,7 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
             : `The linked Wanderer's Guide character for ${plan.name ?? 'a character'} was not found. Nothing was created.`);
         }
         const assetOrigin = foundryOriginForAssets();
-        let seed = identitySeeds[plan.actorId] ?? (actors[plan.actorId]
+        let seed: FoundryIdentitySeed | null = identitySeeds[plan.actorId] ?? (actors[plan.actorId]
           ? await buildFoundryIdentitySeed(actors[plan.actorId], assetOrigin)
           : null);
         seed = await seedWithUploadedPortrait(seed, assetOrigin);
