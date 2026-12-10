@@ -16,6 +16,13 @@ import {
 const CAMPAIGN_TYPE = 'admin-campaign';
 const CHARACTER_TYPE = 'admin-character';
 
+/** react-dnd connectors return a value; a React ref callback must not. */
+function dndRef<T extends HTMLElement>(connector: (element: T | null) => unknown) {
+  return (node: T | null) => {
+    connector(node);
+  };
+}
+
 interface DragItem {
   kind: 'campaign' | 'character';
   id: number;
@@ -93,7 +100,7 @@ function OwnershipPlayer({ player }: { player: AdminPlayer }) {
   }
 
   return (
-    <div ref={drop} data-testid='admin-ownership-player' className={`${isPublishedCampaignOwner(player) ? 'bg-emerald-900/35' : ''}${isOver && canDrop ? ' bg-p1-hover' : ''}`}>
+    <div ref={dndRef(drop)} data-testid='admin-ownership-player' className={`${isPublishedCampaignOwner(player) ? 'bg-emerald-900/35' : ''}${isOver && canDrop ? ' bg-p1-hover' : ''}`}>
       <div className='flex w-full items-center gap-3 px-2 py-2'>
         <button
           type='button'
@@ -147,7 +154,7 @@ function CampaignCard({ campaign, ownerId }: { campaign: AdminCampaignSummary; o
     collect: (monitor) => ({ isDragging: monitor.isDragging() }),
   }), [campaign.id, campaign.name, ownerId]);
   return (
-    <div ref={drag} data-testid='admin-ownership-campaign' className={`flex cursor-grab items-center gap-3 py-2${isDragging ? ' opacity-40' : ''}`}>
+    <div ref={dndRef(drag)} data-testid='admin-ownership-campaign' className={`flex cursor-grab items-center gap-3 py-2${isDragging ? ' opacity-40' : ''}`}>
       <Folder size={22} strokeWidth={1.25} className='shrink-0 text-p1-muted' aria-hidden />
       <span className='min-w-0 flex-1'>
         <span className='block truncate text-base font-semibold'>{campaign.name}</span>
@@ -182,7 +189,7 @@ function CharacterCard({ character, ownerId }: { character: AdminCharacterSummar
     collect: (monitor) => ({ isDragging: monitor.isDragging() }),
   }), [character.id, character.name, ownerId]);
   return (
-    <div ref={drag} data-testid='admin-ownership-character' className={`flex cursor-grab items-center gap-3 py-2${isDragging ? ' opacity-40' : ''}`}>
+    <div ref={dndRef(drag)} data-testid='admin-ownership-character' className={`flex cursor-grab items-center gap-3 py-2${isDragging ? ' opacity-40' : ''}`}>
       <User size={22} className='shrink-0 text-p1-muted' aria-hidden />
       <span className='min-w-0 flex-1'>
         <span className='block truncate text-base font-semibold'>{character.name}</span>
