@@ -202,7 +202,7 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
           existing ? (characters.find((row) => row.id === existing.id) as Character | undefined) : undefined,
         );
         nextSeeds[read.plan.actorId] = await buildFoundryIdentitySeed(read.actor, assetOrigin, hintSources);
-        nextLoadouts[read.plan.actorId] = await buildFoundryLoadoutSeed(read.actor);
+        nextLoadouts[read.plan.actorId] = await buildFoundryLoadoutSeed(read.actor, hintSources);
       }
       setPlans(next);
       setActors(nextActors);
@@ -242,7 +242,7 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
           : null);
         seed = await seedWithUploadedPortrait(seed, assetOrigin);
         const loadout = loadoutSeeds[plan.actorId] ?? (actors[plan.actorId]
-          ? await buildFoundryLoadoutSeed(actors[plan.actorId])
+          ? await buildFoundryLoadoutSeed(actors[plan.actorId], hintSources)
           : null);
         if (found.action === 'update') {
           const existing = found.character as Character;

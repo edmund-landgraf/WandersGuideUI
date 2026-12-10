@@ -19,12 +19,16 @@ vi.mock('@content/content-store', () => ({
         { id: 70, name: 'Elf', content_source_id: 1 },
       ];
     }
-    if (kind === 'background' && name === 'Criminal') return [{ id: 8, name: 'Criminal', content_source_id: 3 }];
+    if (kind === 'background' && name === 'Criminal') {
+      return Array.from({ length: 9 }, (_, index) => ({
+        id: 80 + index,
+        name: 'Criminal',
+        content_source_id: index === 0 ? 1 : 88,
+      }));
+    }
     if (kind === 'class' && name === 'Rogue') {
-      return [
-        { id: 9, name: 'Rogue', content_source_id: 3 },
-        { id: 25, name: 'Rogue', content_source_id: 1 },
-      ];
+      if (data.content_sources && !data.content_sources.includes(1)) return [];
+      return [{ id: 25, name: 'Rogue', content_source_id: 1 }];
     }
     return [];
   }),
@@ -87,8 +91,8 @@ describe('foundry identity seed', () => {
     const seed = await buildFoundryIdentitySeed(wanderer, 'https://foundry.example');
     expect(seed.matched).toEqual({ ancestry: 'Elf', background: 'Criminal', class: 'Rogue' });
     expect(seed.details.ancestry?.id).toBe(7);
-    expect(seed.details.background?.id).toBe(8);
-    expect(seed.details.class?.id).toBe(9);
+    expect(seed.details.background?.id).toBe(80);
+    expect(seed.details.class?.id).toBe(25);
     expect(seed.hp_current).toBe(17);
     expect(seed.hero_points).toBe(1);
     expect(seed.details.info?.gender).toBe('He');
@@ -104,7 +108,7 @@ describe('foundry identity seed', () => {
     const seed = await buildFoundryIdentitySeed(wanderer, 'https://foundry.example');
     expect(hasFoundryIdentityContent(seed)).toBe(true);
     const patch = foundryIdentityUpdatePatch(seed, { content_sources: { enabled: [8, 7] } });
-    expect(patch.content_sources).toEqual({ enabled: expect.arrayContaining([3, 8, 7]) });
+    expect(patch.content_sources).toEqual({ enabled: expect.arrayContaining([1, 3, 8, 7]) });
     expect((patch.details as { ancestry?: { name: string } }).ancestry?.name).toBe('Elf');
     expect(patch.operation_data).toEqual({ selections: {} });
     expect(patch.hp_current).toBe(17);

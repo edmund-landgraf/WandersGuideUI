@@ -1,8 +1,8 @@
-import { COMMON_CORE_ID } from '@constants/data';
+import { COMMON_CORE_ID, PATHFINDER_CORE_ID } from '@constants/data';
 import { fetchContent } from '@content/content-store';
 import { getConditionByName } from '@conditions/condition-handler';
 import type { Character, Condition, InventoryItem, Item } from '@schemas/content';
-import { foundryActorItems } from './foundry-identity';
+import { foundryActorItems, pickFoundryCatalogRow } from './foundry-identity';
 
 const GEAR_TYPES = new Set(['weapon', 'armor', 'equipment', 'consumable', 'backpack']);
 
@@ -17,11 +17,8 @@ type FoundryGearItem = {
   };
 };
 
-function exactItemName(rows: Item[], name: string): Item | null {
-  const matches = rows.filter(
-    (row) => row.name.localeCompare(name, undefined, { sensitivity: 'accent' }) === 0,
-  );
-  return matches.length === 1 ? matches[0] : null;
+function exactItemMatches(rows: Item[], name: string): Item[] {
+  return rows.filter((row) => row.name.localeCompare(name, undefined, { sensitivity: 'accent' }) === 0);
 }
 
 function readQuantity(item: FoundryGearItem): number | undefined {
@@ -67,7 +64,7 @@ export type FoundryLoadoutSeed = {
 
 export async function buildFoundryLoadoutSeed(
   actor: Record<string, unknown>,
-  contentSources: number[] = [COMMON_CORE_ID],
+  contentSources: number[] = [PATHFINDER_CORE_ID, COMMON_CORE_ID],
 ): Promise<FoundryLoadoutSeed> {
   const gear = foundryActorItems(actor).filter((row) => GEAR_TYPES.has(String(row.type ?? ''))) as FoundryGearItem[];
   const byId = new Map<string, FoundryGearItem>();
@@ -83,14 +80,20 @@ export async function buildFoundryLoadoutSeed(
   for (const row of gear) {
     const name = typeof row.name === 'string' ? row.name.trim() : '';
     if (!name) continue;
-    const rows = await fetchContent<Item>('item', { name, content_sources: contentSources }, { skipCache: true });
-    const exact = exactItemName(rows, name);
+    const tryResolve = async (filterSources: number[] | undefined) => {
+      const rows = await fetchContent<Item>(
+        'item',
+        filterSources ? { name, content_sources: filterSources } : { name },
+        { skipCache: true },
+      );
+      return pickFoundryCatalogRow(exactItemMatches(rows, name), contentSources);
+    };
+    let exact = await tryResolve(contentSources);
+    if (!exact) exact = await tryResolve(undefined);
     const id = typeof row._id === 'string' ? row._id : name;
     if (exact) {
       resolved.set(id, { foundry: row, catalog: exact });
       if (!matchedItems.includes(name)) matchedItems.push(name);
-    } else if (rows.length > 1) {
-      unresolvedItems.push({ name, reason: `${rows.length} catalog rows match "${name}"` });
     } else {
       unresolvedItems.push({ name, reason: `"${name}" is not in your enabled books` });
     }

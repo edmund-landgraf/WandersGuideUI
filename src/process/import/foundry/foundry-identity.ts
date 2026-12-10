@@ -1,4 +1,4 @@
-import { COMMON_CORE_ID } from '@constants/data';
+import { COMMON_CORE_ID, PATHFINDER_CORE_ID } from '@constants/data';
 import { fetchContent } from '@content/content-store';
 import { removeParentSelections } from '@operations/selection-tree';
 import type { Ancestry, Background, Character, Class } from '@schemas/content';
@@ -45,7 +45,7 @@ export function foundryIdentityHintSources(
   existing?: Pick<Character, 'content_sources'>,
   extra: number[] = [],
 ): number[] {
-  return [...new Set<number>([COMMON_CORE_ID, ...(existing?.content_sources?.enabled ?? []), ...extra])];
+  return [...new Set<number>([PATHFINDER_CORE_ID, COMMON_CORE_ID, ...(existing?.content_sources?.enabled ?? []), ...extra])];
 }
 
 function identityMatchedSourceIds(seed: FoundryIdentitySeed): number[] {
@@ -85,6 +85,8 @@ async function resolveCatalogRow<T extends { id: number; name: string; content_s
 
   const scoped = await fetchContent<T>(kind, { name, content_sources: contentSources }, { skipCache: true });
   const scopedMatches = exactNameMatches(scoped, name);
+  const picked = pickFoundryCatalogRow(scopedMatches, contentSources);
+  if (picked) return { option: picked, label: name, reason: null };
   if (scopedMatches.length > 1) {
     return { option: null, label: name, reason: `${scopedMatches.length} catalog rows match "${name}"` };
   }
@@ -150,7 +152,7 @@ export type FoundryIdentitySeed = {
 export async function buildFoundryIdentitySeed(
   actor: Record<string, unknown>,
   foundryOrigin: string,
-  contentSources: number[] = [COMMON_CORE_ID],
+  contentSources: number[] = [PATHFINDER_CORE_ID, COMMON_CORE_ID],
 ): Promise<FoundryIdentitySeed> {
   const [ancestryRow, backgroundRow, classRow] = await Promise.all([
     resolveCatalogRow<Ancestry>('ancestry', foundryItemByType(actor, 'ancestry'), contentSources),
@@ -239,7 +241,7 @@ export function hasFoundryIdentityContent(seed: FoundryIdentitySeed): boolean {
 /** create-character only seeds name, level, and meta_data; identity is written with update-character. */
 export function mergeEnabledContentSources(
   existing: Character['content_sources'] | undefined,
-  extra: number[] = [COMMON_CORE_ID],
+  extra: number[] = [PATHFINDER_CORE_ID, COMMON_CORE_ID],
 ): Character['content_sources'] {
   const enabled = new Set<number>([...extra, ...(existing?.enabled ?? [])]);
   return { ...(existing ?? {}), enabled: [...enabled] };

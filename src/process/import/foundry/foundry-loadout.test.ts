@@ -4,12 +4,15 @@ import { buildFoundryLoadoutSeed } from './foundry-loadout';
 vi.mock('@content/content-store', () => ({
   fetchContent: vi.fn(async (_kind: string, data: { name?: string }) => {
     const name = data.name ?? '';
-  const table: Record<string, { id: number; name: string }> = {
-      Rapier: { id: 1, name: 'Rapier' },
-      Backpack: { id: 2, name: 'Backpack' },
-      Rope: { id: 3, name: 'Rope' },
+    const table: Record<string, { id: number; name: string; content_source_id: number }[]> = {
+      Rapier: [
+        { id: 1, name: 'Rapier', content_source_id: 1 },
+        { id: 11, name: 'Rapier', content_source_id: 88 },
+      ],
+      Backpack: [{ id: 2, name: 'Backpack', content_source_id: 1 }],
+      Rope: [{ id: 3, name: 'Rope', content_source_id: 1 }],
     };
-    return table[name] ? [{ ...table[name], meta_data: {} }] : [];
+    return (table[name] ?? []).map((row) => ({ ...row, meta_data: {} }));
   }),
 }));
 
