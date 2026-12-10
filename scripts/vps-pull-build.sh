@@ -10,6 +10,9 @@ case "${1:-}" in
 esac
 if [ "$#" -gt 1 ]; then echo "Usage: $0 [--with-edge]" >&2; exit 2; fi
 
+# prebuild rewrites this from public/portraits mtimes; VPS copies are not kept.
+git checkout -- src/utils/shipped-portraits.ts
+
 files=(
   docs/local-upstream-patches.md
   index.html
