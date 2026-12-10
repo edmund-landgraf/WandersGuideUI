@@ -22,11 +22,11 @@ function allowFlags(flags, keys) {
 /** Top-level actor and embedded item flags only. Nested module flags are removed. */
 export function scrubActorFlags(actor) {
   if (!actor || typeof actor !== "object") return actor;
-  actor.flags = allowFlags(actor.flags, ["wgId", "host"]);
+  actor.flags = allowFlags(actor.flags, ["wgId", "host", "wgSelections"]);
   if (Array.isArray(actor.items)) {
     for (const item of actor.items) {
       if (!item || typeof item !== "object") continue;
-      item.flags = allowFlags(item.flags, ["wgItemId", "wgInvId"]);
+      item.flags = allowFlags(item.flags, ["wgItemId", "wgInvId", "wgContentId", "kind", "wgVariable"]);
       if (item.system?.flags) delete item.system.flags[LINK_FLAG];
     }
   }

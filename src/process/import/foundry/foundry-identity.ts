@@ -9,6 +9,7 @@ type FoundryItem = {
   type?: unknown;
   name?: unknown;
   system?: { slug?: unknown };
+  flags?: Record<string, { wgContentId?: unknown; wgVariable?: unknown }>;
 };
 
 export function foundryActorItems(actor: Record<string, unknown>): FoundryItem[] {

@@ -8,10 +8,13 @@ import { labelToVariable } from '@variables/variable-utils';
 import { cloneDeep, uniq } from 'lodash-es';
 import { foundryActorItems } from './foundry-identity';
 
+const LINK_FLAG = 'foundry-wanderersguide-import';
+
 export type FoundryChoicePick = {
   name: string;
   kind: 'block' | 'skill' | 'ability' | 'language' | 'custom';
   variable?: string;
+  id?: string;
 };
 
 export type FoundryChoiceFill = {
@@ -47,7 +50,7 @@ export function collectFoundryChoicePicks(actor: Record<string, unknown>): Found
   const picks: FoundryChoicePick[] = [];
   const seen = new Set<string>();
   const add = (pick: FoundryChoicePick) => {
-    const key = `${pick.kind}:${pick.variable ?? pick.name.toLowerCase()}`;
+    const key = `${pick.kind}:${pick.id ?? pick.variable ?? pick.name.toLowerCase()}`;
     if (seen.has(key)) return;
     seen.add(key);
     picks.push(pick);
@@ -56,13 +59,16 @@ export function collectFoundryChoicePicks(actor: Record<string, unknown>): Found
   for (const item of foundryActorItems(actor)) {
     const type = String(item.type ?? '');
     const name = typeof item.name === 'string' ? item.name.trim() : '';
+    const link = item.flags?.[LINK_FLAG];
+    const contentId = link?.wgContentId != null ? String(link.wgContentId) : undefined;
+    const wgVariable = typeof link?.wgVariable === 'string' ? link.wgVariable : undefined;
     if (!name || SKIP_ITEM_TYPES.has(type)) continue;
-    if (type === 'heritage' || type === 'feat' || type === 'action') add({ name, kind: 'block' });
+    if (type === 'heritage' || type === 'feat' || type === 'action') add({ name, kind: 'block', id: contentId });
     if (type === 'lore') {
       const loreName = /lore$/i.test(name) ? name : `${name} Lore`;
-      add({ name: loreName, kind: 'skill', variable: `SKILL_${labelToVariable(loreName)}` });
+      add({ name: loreName, kind: 'skill', variable: wgVariable ?? `SKILL_${labelToVariable(loreName)}` });
     }
-    if (type === 'language') add({ name, kind: 'language' });
+    if (type === 'language') add({ name, kind: 'language', id: contentId });
   }
 
   const system = actor.system as
@@ -111,7 +117,9 @@ export function takeMatchingOption(
     const variable = typeof option.variable === 'string' ? option.variable : '';
     const uuid = typeof option._select_uuid === 'string' ? option._select_uuid : String(option.id ?? '');
     if (!uuid) continue;
+    const optionId = option.id != null ? String(option.id) : '';
     const index = picks.findIndex((pick) => {
+      if (pick.id && (pick.id === uuid || (optionId && pick.id === optionId))) return true;
       if (pick.kind === 'block' || pick.kind === 'custom' || pick.kind === 'language') {
         return namesEqual(pick.name, label);
       }
@@ -212,6 +220,17 @@ export function matchPackageSelections(ors: OperationCharacterResultPackage, pic
   ];
 }
 
+export function storedFoundrySelections(actor: Record<string, unknown>): Record<string, string> | null {
+  const raw = (actor.flags as Record<string, { wgSelections?: unknown }> | undefined)?.[LINK_FLAG]?.wgSelections;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const selections: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!key || value == null || value === '') continue;
+    selections[key] = String(value);
+  }
+  return Object.keys(selections).length ? selections : null;
+}
+
 export async function fillFoundryBuilderChoices(
   character: Character,
   actor: Record<string, unknown>,
@@ -222,8 +241,9 @@ export async function fillFoundryBuilderChoices(
   const content = await fetchContentPackage(sources, { fetchSources: true, fetchCreatures: false });
   content.defaultSources = { PAGE: sources, INFO: sources };
 
-  let selections = { ...(character.operation_data?.selections ?? {}) };
-  const matched: string[] = [];
+  const stored = storedFoundrySelections(actor);
+  let selections = { ...(stored ?? {}), ...(character.operation_data?.selections ?? {}) };
+  const matched: string[] = stored ? Object.keys(stored) : [];
   let remaining = 0;
 
   for (let pass = 0; pass < 8; pass += 1) {
