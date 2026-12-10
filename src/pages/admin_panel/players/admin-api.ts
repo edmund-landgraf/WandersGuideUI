@@ -203,7 +203,22 @@ export function revealEmail(userId: string) {
 }
 
 /** Changes `user_id` on one campaign or character. Campaign membership (`campaign_id`) is left as-is. */
-export function reassignOwnership(body: { kind: 'campaign' | 'character'; id: number; to_user_id: string }) {
+export interface AdminShopNode {
+  id: string;
+  name: string;
+  kind: 'folder' | 'entry';
+  parent_id: string | null;
+}
+
+export function useAdminPlayerShops(userId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['admin-list-player-shops', userId],
+    enabled,
+    queryFn: () => adminRequest<AdminShopNode[]>('wgui-ext-admin-list-player-shops', { user_id: userId }),
+  });
+}
+
+export function reassignOwnership(body: { kind: 'campaign' | 'character' | 'shop' | 'folder'; id: number | string; to_user_id: string }) {
   return adminRequest<{ id: number; previous_user_id: string; audit: 'written' | 'skipped' }>(
     'wgui-ext-admin-reassign-ownership',
     body,

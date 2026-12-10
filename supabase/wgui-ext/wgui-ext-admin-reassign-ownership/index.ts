@@ -4,11 +4,11 @@ import { connect, createServiceClient, fetchData } from '../_shared/helpers.ts';
 import { HttpError } from '../_shared/http-errors.ts';
 import { requireCallerId, sameUserId, toId } from '../_wgui-ext/shared.ts';
 
-type Kind = 'campaign' | 'character';
+type Kind = 'campaign' | 'character' | 'shop' | 'folder';
 
 interface ReassignBody {
   kind?: Kind;
-  id?: number;
+  id?: number | string;
   to_user_id?: string;
   admin_unlock?: string;
 }
@@ -29,25 +29,25 @@ serve(async (req: Request) => {
     await assertAdminUnlock(body ?? {});
 
     const kind = body?.kind;
-    const id = toId(body?.id);
     const toUserId = typeof body?.to_user_id === 'string' ? body.to_user_id.trim() : '';
-    if ((kind !== 'campaign' && kind !== 'character') || id === null || id <= 0 || !UUID.test(toUserId)) {
-      throw new HttpError(400, 'Choose a campaign or character and a user to receive it.', 'INVALID_REASSIGN');
+    if (!UUID.test(toUserId)) {
+      throw new HttpError(400, 'Choose a user to receive it.', 'INVALID_REASSIGN');
     }
 
     const admin = createServiceClient();
-    const callers = await fetchData<{ user_id: string; is_admin?: boolean | null }>(admin, 'public_user', [
-      { column: 'user_id', value: callerId },
-    ]);
-    if (!callers[0]?.is_admin) {
-      throw new HttpError(403, 'Administrator access is required.', 'ADMIN_REQUIRED');
-    }
-
     const targets = await fetchData<{ user_id: string }>(admin, 'public_user', [
       { column: 'user_id', value: toUserId },
     ]);
     if (!targets[0]) {
       throw new HttpError(400, 'That user does not exist.', 'USER_NOT_FOUND');
+    }
+
+    if (kind === 'shop' || kind === 'folder') {
+      return await reassignShop(admin, kind, body?.id, toUserId, callerId);
+    }
+    const id = toId(body?.id);
+    if ((kind !== 'campaign' && kind !== 'character') || id === null || id <= 0) {
+      throw new HttpError(400, 'Choose a campaign or character and a user to receive it.', 'INVALID_REASSIGN');
     }
 
     const table = kind === 'campaign' ? 'campaign' : 'character';
@@ -77,6 +77,49 @@ serve(async (req: Request) => {
     };
   });
 });
+
+async function reassignShop(
+  admin: ReturnType<typeof createServiceClient>,
+  kind: 'shop' | 'folder',
+  rawId: unknown,
+  toUserId: string,
+  callerId: string,
+) {
+  const nodeId = typeof rawId === 'string' ? rawId.trim() : '';
+  if (!UUID.test(nodeId)) {
+    throw new HttpError(400, 'Choose a shop or folder.', 'INVALID_REASSIGN');
+  }
+  const { data, error } = await admin
+    .from('syndicated_nodes')
+    .select('id, user_id, kind, content_kind')
+    .eq('id', nodeId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data || data.content_kind !== 'shop' || data.kind !== (kind === 'folder' ? 'folder' : 'entry')) {
+    throw new HttpError(404, kind === 'folder' ? 'Folder not found.' : 'Shop not found.', 'NOT_FOUND');
+  }
+  const previousUserId = data.user_id as string;
+  if (!sameUserId(previousUserId, toUserId)) {
+    const moved = await admin.from('syndicated_nodes').update({ user_id: toUserId }).eq('id', nodeId);
+    if (moved.error) throw moved.error;
+    if (kind === 'folder') {
+      const children = await admin
+        .from('syndicated_nodes')
+        .update({ user_id: toUserId })
+        .eq('parent_id', nodeId)
+        .eq('content_kind', 'shop');
+      if (children.error) throw children.error;
+    }
+  }
+  const audit = await writeAudit(admin, {
+    actor_user_id: callerId,
+    action: kind === 'folder' ? 'reassign_shop_folder' : 'reassign_shop',
+    target_user_id: toUserId,
+    from_user_id: previousUserId,
+    record_id: 0,
+  });
+  return { status: 'success', data: { id: nodeId, previous_user_id: previousUserId, audit } };
+}
 
 async function loadUnlockVerifier(): Promise<(body: { admin_unlock?: unknown }) => Promise<void>> {
   try {
