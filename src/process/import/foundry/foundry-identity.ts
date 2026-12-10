@@ -292,7 +292,7 @@ export function foundryIdentitySummary(seed: FoundryIdentitySeed): string {
   const open = seed.unresolved.length
     ? `Unresolved: ${seed.unresolved.map((row) => `${row.slot} (${row.reason})`).join('; ')}.`
     : parts.length
-      ? 'Open the builder to finish heritage, feats, and gear.'
+      ? 'Heritage, feats, skills, and remaining builder slots are mapped from Foundry when the catalog options match.'
       : '';
   return [matched, portrait, hp, open].filter(Boolean).join(' ');
 }

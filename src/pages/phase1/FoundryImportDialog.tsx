@@ -4,11 +4,17 @@ import { isPlayable } from '@utils/character';
 import { useState } from 'react';
 import { findBuilderCharacter, planBuilderUpdate } from '@import/foundry/builder-delta.mjs';
 import {
+  fillFoundryBuilderChoices,
+  foundryChoiceSummary,
+  type FoundryChoiceSeed,
+} from '@import/foundry/foundry-choices';
+import {
   buildFoundryIdentitySeed,
   foundryIdentityHintSources,
   foundryIdentitySummary,
   foundryIdentityUpdatePatch,
   hasFoundryIdentityContent,
+  mergeEnabledContentSources,
   shouldApplyFoundryIdentitySeed,
   type FoundryIdentitySeed,
 } from '@import/foundry/foundry-identity';
@@ -80,17 +86,28 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
   const [actors, setActors] = useState<Record<string, Record<string, unknown>>>({});
   const [identitySeeds, setIdentitySeeds] = useState<Record<string, FoundryIdentitySeed>>({});
   const [loadoutSeeds, setLoadoutSeeds] = useState<Record<string, FoundryLoadoutSeed>>({});
+  const [choiceSeeds, setChoiceSeeds] = useState<Record<string, FoundryChoiceSeed>>({});
   const [links, setLinks] = useState<Record<string, { wgId?: unknown; host?: unknown }>>({});
 
   function importUpdatePatch(
     seed: FoundryIdentitySeed | null,
     loadout: FoundryLoadoutSeed | null,
     existing?: Character,
+    choices?: FoundryChoiceSeed | null,
   ) {
     const base = seed && hasFoundryIdentityContent(seed)
       ? foundryIdentityUpdatePatch(seed, existing)
       : {};
-    return mergeLoadoutIntoUpdatePatch(base, loadout);
+    const withLoadout = mergeLoadoutIntoUpdatePatch(base, loadout);
+    if (!choices?.selections || !Object.keys(choices.selections).length) return withLoadout;
+    const prev = (withLoadout.operation_data as Character['operation_data'] | undefined) ?? existing?.operation_data;
+    return {
+      ...withLoadout,
+      operation_data: {
+        ...prev,
+        selections: { ...(prev?.selections ?? {}), ...choices.selections },
+      },
+    };
   }
 
   function hasImportWritePatch(patch: Record<string, unknown>) {
@@ -190,6 +207,7 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
       const nextActors: Record<string, Record<string, unknown>> = {};
       const nextSeeds: Record<string, FoundryIdentitySeed> = {};
       const nextLoadouts: Record<string, FoundryLoadoutSeed> = {};
+      const nextChoices: Record<string, FoundryChoiceSeed> = {};
       const nextLinks: Record<string, { wgId?: unknown; host?: unknown }> = {};
       const assetOrigin = foundryOriginForAssets();
       for (const row of targets) {
@@ -201,13 +219,29 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
         const hintSources = foundryIdentityHintSources(
           existing ? (characters.find((row) => row.id === existing.id) as Character | undefined) : undefined,
         );
-        nextSeeds[read.plan.actorId] = await buildFoundryIdentitySeed(read.actor, assetOrigin, hintSources);
-        nextLoadouts[read.plan.actorId] = await buildFoundryLoadoutSeed(read.actor, hintSources);
+        const seed = await buildFoundryIdentitySeed(read.actor, assetOrigin, hintSources);
+        const loadout = await buildFoundryLoadoutSeed(read.actor, hintSources);
+        nextSeeds[read.plan.actorId] = seed;
+        nextLoadouts[read.plan.actorId] = loadout;
+        const existingRow = existing ? (characters.find((row) => row.id === existing.id) as Character | undefined) : undefined;
+        const draft = {
+          ...(existingRow ?? {}),
+          name: read.plan.name ?? existingRow?.name ?? 'Imported',
+          level: read.plan.level ?? existingRow?.level ?? 1,
+          details: { ...(existingRow?.details ?? {}), ...seed.details },
+          inventory: loadout.inventory ?? existingRow?.inventory,
+          content_sources: mergeEnabledContentSources(existingRow?.content_sources),
+          operation_data: seed.operation_data,
+        } as Character;
+        const choices = await fillFoundryBuilderChoices(draft, read.actor);
+        nextChoices[read.plan.actorId] = choices;
+        nextSeeds[read.plan.actorId] = { ...seed, operation_data: { selections: choices.selections } };
       }
       setPlans(next);
       setActors(nextActors);
       setIdentitySeeds(nextSeeds);
       setLoadoutSeeds(nextLoadouts);
+      setChoiceSeeds(nextChoices);
       setLinks(nextLinks);
       setStep('review');
     } catch (cause) {
@@ -247,7 +281,7 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
         if (found.action === 'update') {
           const existing = found.character as Character;
           const needsIdentity = shouldApplyFoundryIdentitySeed(seed, existing, isPlayable(existing));
-          let patch = importUpdatePatch(needsIdentity ? seed : null, loadout, existing);
+          let patch = importUpdatePatch(needsIdentity ? seed : null, loadout, existing, choiceSeeds[plan.actorId]);
           if (!needsIdentity) {
             patch = { ...patch, ...foundryPortraitReimportPatch(seed, existing) };
           }
@@ -277,7 +311,7 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
           const decision = planImportWrite(plan, undefined);
           if (decision.action !== 'create') throw new Error(decision.action === 'reject' ? `${plan.name ?? 'A character'}: ${decision.message}` : 'Nothing was created.');
           const createdRow = await phase1Request<Character>('create-character', decision.body, accessToken);
-          const patch = importUpdatePatch(seed, loadout, createdRow);
+          const patch = importUpdatePatch(seed, loadout, createdRow, choiceSeeds[plan.actorId]);
           if (hasImportWritePatch(patch)) {
             await phase1Request('update-character', {
               id: createdRow.id,
@@ -446,6 +480,9 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
                       ) : null}
                       {loadoutSeeds[plan.actorId] ? (
                         <p className='mt-1 text-p1-muted'>{foundryLoadoutSummary(loadoutSeeds[plan.actorId])}</p>
+                      ) : null}
+                      {choiceSeeds[plan.actorId] ? (
+                        <p className='mt-1 text-p1-muted'>{foundryChoiceSummary(choiceSeeds[plan.actorId])}</p>
                       ) : null}
                       <p className='mt-1 text-xs text-p1-muted'>Biography and GM notes are not sent by the Foundry module. Full JSON is kept under meta_data.foundry for anything else.</p>
                     </>

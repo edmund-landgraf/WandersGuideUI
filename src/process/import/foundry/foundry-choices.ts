@@ -1,0 +1,257 @@
+import { COMMON_CORE_ID, PATHFINDER_CORE_ID } from '@constants/data';
+import { fetchContentPackage, fetchContentSources } from '@content/content-store';
+import { executeOperations } from '@operations/operations.main';
+import { convertKeyToBasePrefix } from '@operations/operation-utils';
+import type { Character, OperationCharacterResultPackage } from '@schemas/content';
+import type { OperationResult } from '@schemas/operations';
+import { labelToVariable } from '@variables/variable-utils';
+import { cloneDeep, uniq } from 'lodash-es';
+import { foundryActorItems } from './foundry-identity';
+
+export type FoundryChoicePick = {
+  name: string;
+  kind: 'block' | 'skill' | 'ability' | 'language' | 'custom';
+  variable?: string;
+};
+
+export type FoundryChoiceFill = {
+  path: string;
+  value: string;
+  label: string;
+};
+
+export type FoundryChoiceSeed = {
+  selections: Record<string, string>;
+  matched: string[];
+  remaining: number;
+};
+
+const SKIP_ITEM_TYPES = new Set(['ancestry', 'background', 'class', 'weapon', 'armor', 'equipment', 'consumable', 'backpack', 'condition']);
+
+function namesEqual(left: string, right: string) {
+  return left.localeCompare(right, undefined, { sensitivity: 'accent' }) === 0;
+}
+
+function slugToName(slug: string) {
+  return slug.replace(/-/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function flattenBoosts(value: unknown): string[] {
+  if (typeof value === 'string' && value.trim()) return [value.trim().toLowerCase()];
+  if (Array.isArray(value)) return value.flatMap(flattenBoosts);
+  if (value && typeof value === 'object') return Object.values(value as Record<string, unknown>).flatMap(flattenBoosts);
+  return [];
+}
+
+export function collectFoundryChoicePicks(actor: Record<string, unknown>): FoundryChoicePick[] {
+  const picks: FoundryChoicePick[] = [];
+  const seen = new Set<string>();
+  const add = (pick: FoundryChoicePick) => {
+    const key = `${pick.kind}:${pick.variable ?? pick.name.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    picks.push(pick);
+  };
+
+  for (const item of foundryActorItems(actor)) {
+    const type = String(item.type ?? '');
+    const name = typeof item.name === 'string' ? item.name.trim() : '';
+    if (!name || SKIP_ITEM_TYPES.has(type)) continue;
+    if (type === 'heritage' || type === 'feat' || type === 'action') add({ name, kind: 'block' });
+    if (type === 'lore') {
+      const loreName = /lore$/i.test(name) ? name : `${name} Lore`;
+      add({ name: loreName, kind: 'skill', variable: `SKILL_${labelToVariable(loreName)}` });
+    }
+    if (type === 'language') add({ name, kind: 'language' });
+  }
+
+  const system = actor.system as
+    | {
+        skills?: Record<string, number | { rank?: unknown }>;
+        build?: { attributes?: { boosts?: unknown } };
+        details?: { languages?: { value?: unknown } };
+      }
+    | undefined;
+
+  for (const [slug, data] of Object.entries(system?.skills ?? {})) {
+    const rank = typeof data === 'number' ? data : Number((data as { rank?: unknown })?.rank);
+    if (!Number.isFinite(rank) || rank < 1) continue;
+    const name = slugToName(slug);
+    add({ name, kind: 'skill', variable: `SKILL_${labelToVariable(name)}` });
+  }
+
+  for (const ability of flattenBoosts(system?.build?.attributes?.boosts)) {
+    const label =
+      { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' }[ability] ??
+      slugToName(ability);
+    add({ name: label, kind: 'ability', variable: `ATTRIBUTE_${ability.toUpperCase()}` });
+  }
+
+  const languages = system?.details?.languages?.value;
+  if (Array.isArray(languages)) {
+    for (const row of languages) {
+      const name = typeof row === 'string' ? slugToName(row) : '';
+      if (name) add({ name, kind: 'language' });
+    }
+  }
+
+  return picks;
+}
+
+function optionLabel(option: { name?: unknown; variable?: unknown }) {
+  return typeof option.name === 'string' ? option.name.trim() : '';
+}
+
+export function takeMatchingOption(
+  options: Array<{ name?: unknown; variable?: unknown; _select_uuid?: unknown; id?: unknown }>,
+  picks: FoundryChoicePick[],
+) {
+  for (const option of options) {
+    const label = optionLabel(option);
+    const variable = typeof option.variable === 'string' ? option.variable : '';
+    const uuid = typeof option._select_uuid === 'string' ? option._select_uuid : String(option.id ?? '');
+    if (!uuid) continue;
+    const index = picks.findIndex((pick) => {
+      if (pick.kind === 'block' || pick.kind === 'custom' || pick.kind === 'language') {
+        return namesEqual(pick.name, label);
+      }
+      if (pick.kind === 'skill') {
+        return (pick.variable && pick.variable === variable) || namesEqual(pick.name, label);
+      }
+      if (pick.kind === 'ability') {
+        return (pick.variable && pick.variable === variable) || namesEqual(pick.name, label);
+      }
+      return false;
+    });
+    if (index < 0) continue;
+    const [pick] = picks.splice(index, 1);
+    return { uuid, label: label || pick.name };
+  }
+  return null;
+}
+
+function countChoices(results: OperationResult[] | undefined): { current: number; max: number } {
+  let current = 0;
+  let max = 0;
+  for (const result of results ?? []) {
+    if (!result) continue;
+    if (result.selection) {
+      max += 1;
+      if (result.result?.source) current += 1;
+    }
+    const nested = countChoices(result.result?.results);
+    current += nested.current;
+    max += nested.max;
+  }
+  return { current, max };
+}
+
+function remainingChoices(character: Character, ors: OperationCharacterResultPackage) {
+  const add = (...rows: { current: number; max: number }[]) =>
+    rows.reduce((sum, row) => ({ current: sum.current + row.current, max: sum.max + row.max }), { current: 0, max: 0 });
+  const levels = Array.from({ length: (character.level ?? 0) + 1 }, (_, index) => index);
+  const total = add(
+    ...levels.map((level) => {
+      if (level === 0) {
+        return add(
+          countChoices(ors.ancestryResults),
+          countChoices(ors.backgroundResults),
+          countChoices(ors.classResults),
+          countChoices(ors.class2Results),
+          ...ors.contentSourceResults.map((row) => countChoices(row.baseResults)),
+          ...ors.itemResults.map((row) => countChoices(row.baseResults)),
+          countChoices(ors.characterResults),
+        );
+      }
+      return add(
+        ...ors.ancestrySectionResults.filter((row) => row.baseSource.level === level).map((row) => countChoices(row.baseResults)),
+        ...ors.classFeatureResults.filter((row) => row.baseSource.level === level).map((row) => countChoices(row.baseResults)),
+      );
+    }),
+  );
+  return Math.max(0, total.max - total.current);
+}
+
+export function matchUnfilledSelects(prefix: string, results: OperationResult[] | undefined, picks: FoundryChoicePick[]): FoundryChoiceFill[] {
+  const fills: FoundryChoiceFill[] = [];
+  for (const result of results ?? []) {
+    if (!result?.selection) continue;
+    const path = `${prefix}_${result.selection.id}`;
+    if (!result.result?.source) {
+      const match = takeMatchingOption(result.selection.options ?? [], picks);
+      if (match) fills.push({ path, value: match.uuid, label: match.label });
+      continue;
+    }
+    const nested = result.result.results;
+    if (!nested?.length) continue;
+    const selectionUUID = result.selection.id ?? '';
+    const resultUUID = result.result.source._select_uuid ?? '';
+    fills.push(...matchUnfilledSelects(`${prefix}_${selectionUUID}_${resultUUID}`, nested, picks));
+  }
+  return fills;
+}
+
+export function matchPackageSelections(ors: OperationCharacterResultPackage, picks: FoundryChoicePick[]): FoundryChoiceFill[] {
+  const prefix = convertKeyToBasePrefix;
+  return [
+    ...matchUnfilledSelects(prefix('characterResults'), ors.characterResults, picks),
+    ...matchUnfilledSelects(prefix('ancestryResults'), ors.ancestryResults, picks),
+    ...matchUnfilledSelects(prefix('backgroundResults'), ors.backgroundResults, picks),
+    ...matchUnfilledSelects(prefix('classResults'), ors.classResults, picks),
+    ...matchUnfilledSelects(prefix('class2Results'), ors.class2Results, picks),
+    ...ors.contentSourceResults.flatMap((row) =>
+      matchUnfilledSelects(prefix('contentSourceResults', row.baseSource.id), row.baseResults, picks),
+    ),
+    ...ors.itemResults.flatMap((row) => matchUnfilledSelects(prefix('itemResults', row.baseSource.id), row.baseResults, picks)),
+    ...ors.ancestrySectionResults.flatMap((row) =>
+      matchUnfilledSelects(prefix('ancestrySectionResults', row.baseSource.id), row.baseResults, picks),
+    ),
+    ...ors.classFeatureResults.flatMap((row) =>
+      matchUnfilledSelects(prefix('classFeatureResults', row.baseSource.id), row.baseResults, picks),
+    ),
+  ];
+}
+
+export async function fillFoundryBuilderChoices(
+  character: Character,
+  actor: Record<string, unknown>,
+): Promise<FoundryChoiceSeed> {
+  const picks = collectFoundryChoicePicks(actor);
+  const sources = uniq([PATHFINDER_CORE_ID, COMMON_CORE_ID, ...(character.content_sources?.enabled ?? [])]);
+  await fetchContentSources(sources);
+  const content = await fetchContentPackage(sources, { fetchSources: true, fetchCreatures: false });
+  content.defaultSources = { PAGE: sources, INFO: sources };
+
+  let selections = { ...(character.operation_data?.selections ?? {}) };
+  const matched: string[] = [];
+  let remaining = 0;
+
+  for (let pass = 0; pass < 8; pass += 1) {
+    const next: Character = {
+      ...character,
+      operation_data: { ...character.operation_data, selections },
+    };
+    const ors = await executeOperations<OperationCharacterResultPackage>(
+      { type: 'CHARACTER', data: { character: cloneDeep(next), content, context: 'CHARACTER-BUILDER' } },
+      { directExecution: true, silent: true },
+    );
+    const fills = matchPackageSelections(ors, picks);
+    remaining = remainingChoices(next, ors);
+    if (!fills.length) break;
+    for (const fill of fills) {
+      selections[fill.path] = fill.value;
+      if (!matched.includes(fill.label)) matched.push(fill.label);
+    }
+  }
+
+  return { selections, matched, remaining };
+}
+
+export function foundryChoiceSummary(seed: FoundryChoiceSeed | undefined) {
+  if (!seed) return '';
+  const mapped = seed.matched.length
+    ? `Builder choices mapped: ${seed.matched.slice(0, 8).join(', ')}${seed.matched.length > 8 ? '…' : ''}.`
+    : 'No builder choices could be mapped from Foundry.';
+  const left = seed.remaining > 0 ? `${seed.remaining} builder choice${seed.remaining === 1 ? '' : 's'} still open.` : 'No builder choices left open.';
+  return `${mapped} ${left}`;
+}

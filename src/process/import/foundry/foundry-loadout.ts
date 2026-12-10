@@ -17,8 +17,27 @@ type FoundryGearItem = {
   };
 };
 
+function normalizeItemName(name: string) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
 function exactItemMatches(rows: Item[], name: string): Item[] {
-  return rows.filter((row) => row.name.localeCompare(name, undefined, { sensitivity: 'accent' }) === 0);
+  const exact = rows.filter((row) => row.name.localeCompare(name, undefined, { sensitivity: 'accent' }) === 0);
+  if (exact.length) return exact;
+  const needle = normalizeItemName(name);
+  return rows.filter((row) => {
+    const hay = normalizeItemName(row.name);
+    return hay === needle || hay.includes(needle) || needle.includes(hay);
+  });
+}
+
+function itemNameQueries(name: string): string[] {
+  const stripped = name.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  const aliases: Record<string, string[]> = {
+    rope: ['50-foot Rope', 'Rope (50 feet)'],
+    rations: ['Rations (1 week)', 'Week of Rations'],
+  };
+  return [...new Set([name, stripped, ...(aliases[normalizeItemName(name)] ?? [])])].filter(Boolean);
 }
 
 function readQuantity(item: FoundryGearItem): number | undefined {
@@ -80,16 +99,20 @@ export async function buildFoundryLoadoutSeed(
   for (const row of gear) {
     const name = typeof row.name === 'string' ? row.name.trim() : '';
     if (!name) continue;
-    const tryResolve = async (filterSources: number[] | undefined) => {
+    const tryResolve = async (filterSources: number[] | undefined, query: string) => {
       const rows = await fetchContent<Item>(
         'item',
-        filterSources ? { name, content_sources: filterSources } : { name },
+        filterSources ? { name: query, content_sources: filterSources } : { name: query },
         { skipCache: true },
       );
       return pickFoundryCatalogRow(exactItemMatches(rows, name), contentSources);
     };
-    let exact = await tryResolve(contentSources);
-    if (!exact) exact = await tryResolve(undefined);
+    let exact: Item | null = null;
+    for (const query of itemNameQueries(name)) {
+      exact = await tryResolve(contentSources, query);
+      if (!exact) exact = await tryResolve(undefined, query);
+      if (exact) break;
+    }
     const id = typeof row._id === 'string' ? row._id : name;
     if (exact) {
       resolved.set(id, { foundry: row, catalog: exact });
@@ -150,7 +173,7 @@ export function foundryLoadoutSummary(seed: FoundryLoadoutSeed): string {
     parts.push(`Gear: ${seed.matchedItems.length} item${seed.matchedItems.length === 1 ? '' : 's'} matched (${seed.matchedItems.slice(0, 6).join(', ')}${seed.matchedItems.length > 6 ? '…' : ''}).`);
   }
   if (seed.featLabels.length) {
-    parts.push(`${seed.featLabels.length} feats are still in Foundry only; builder feat slots are not auto-filled yet.`);
+    parts.push(`${seed.featLabels.length} Foundry feats will be applied to builder slots when those options exist in your books.`);
   }
   if (seed.unresolvedItems.length) {
     parts.push(`Unresolved gear: ${seed.unresolvedItems.slice(0, 4).map((row) => row.name).join(', ')}${seed.unresolvedItems.length > 4 ? '…' : ''}.`);
