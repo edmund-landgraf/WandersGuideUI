@@ -201,3 +201,11 @@ export function useAdminCharacter(characterId: number) {
 export function revealEmail(userId: string) {
   return adminRequest<{ user_id: string; email: string | null }>('admin-reveal-email', { user_id: userId });
 }
+
+/** Changes `user_id` on one campaign or character. Campaign membership (`campaign_id`) is left as-is. */
+export function reassignOwnership(body: { kind: 'campaign' | 'character'; id: number; to_user_id: string }) {
+  return adminRequest<{ id: number; previous_user_id: string; audit: 'written' | 'skipped' }>(
+    'wgui-ext-admin-reassign-ownership',
+    body,
+  );
+}

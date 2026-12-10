@@ -1,7 +1,7 @@
 import { Eye, EyeOff, Folder, Minus, Plus, Shield } from 'lucide-react';
 import { useState } from 'react';
 import { AdminCharacterRow } from './AdminCharacterRow';
-import { ADMIN_PC_CAP } from './admin-config';
+import { ADMIN_PC_CAP, isPublishedCampaignOwner } from './admin-config';
 import { AdminCampaignSummary, AdminExpand, AdminPlayer, revealEmail, useAdminPlayerCampaigns, useAdminPlayerCharacters } from './admin-api';
 
 const PROVIDER_LABELS: Record<string, string> = { email: 'Email', google: 'Google', discord: 'Discord', github: 'GitHub', apple: 'Apple' };
@@ -32,7 +32,7 @@ export function AdminPlayerRow({ player, canRevealEmail, expand, showCampaignArt
 
   return (
     <div data-testid='admin-player-row'>
-      <div className='grid w-full grid-cols-[auto_minmax(0,1fr)_6.5rem_8rem_3.5rem_6.5rem_12.5rem] items-center gap-3 px-2 py-2 hover:bg-p1-hover'>
+      <div className={`grid w-full grid-cols-[auto_minmax(0,1fr)_6.5rem_3.5rem_6.5rem_12.5rem] items-center gap-3 px-2 py-2 hover:bg-p1-hover${isPublishedCampaignOwner(player) ? ' bg-emerald-900/35' : ''}`}>
         {canExpand ? (
           <button
             type='button'
@@ -74,7 +74,6 @@ export function AdminPlayerRow({ player, canRevealEmail, expand, showCampaignArt
           </div>
         </div>
         <span className='truncate text-sm text-p1-muted'>{player.providers.length ? player.providers.map((p) => PROVIDER_LABELS[p] ?? p).join(', ') : '—'}</span>
-        <span className='truncate text-sm text-p1-muted'>{player.patreon_tier ?? 'no Patreon tier'}</span>
         <span className={`text-right text-sm font-semibold${over ? ' text-red-400' : ''}`} data-testid='admin-player-pcs'>{pcLabel}</span>
         <span className='text-right text-sm text-p1-muted' data-testid='admin-player-campaigns'>{player.campaign_count ?? 0}</span>
         <span className='whitespace-nowrap text-right text-sm text-p1-muted' data-testid='admin-player-last-login' title={player.last_sign_in_at ?? undefined}>{player.last_sign_in_at ? new Date(player.last_sign_in_at).toLocaleString() : 'Never'}</span>
