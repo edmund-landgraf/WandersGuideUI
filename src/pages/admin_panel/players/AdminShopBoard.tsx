@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { DndProvider, useDrag, useDrop } from 'react-dnd';
 import { HTML5Backend } from 'react-dnd-html5-backend';
 import { useQueryClient } from '@tanstack/react-query';
+import { shopFolderPath } from '@pages/launcher/shops-folder';
 import { isPublishedCampaignOwner, pinPublishedCampaignOwners } from './admin-config';
 import { AdminPlayer, AdminShopNode, reassignOwnership, useAdminPlayerShops } from './admin-api';
 
@@ -77,6 +78,7 @@ function ShopPlayer({ player }: { player: AdminPlayer }) {
     try {
       await reassignOwnership({ kind: item.kind, id: item.id, to_user_id: player.user_id });
       await queryClient.invalidateQueries({ queryKey: ['admin-list-player-shops'] });
+      await queryClient.refetchQueries({ queryKey: ['admin-list-player-shops'] });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not change ownership.');
     } finally {
@@ -86,7 +88,8 @@ function ShopPlayer({ player }: { player: AdminPlayer }) {
 
   const nodes = shops.data ?? [];
   const folders = nodes.filter((node) => node.kind === 'folder');
-  const loose = nodes.filter((node) => node.kind === 'entry' && !node.parent_id);
+  const folderIds = new Set(folders.map((folder) => folder.id));
+  const loose = nodes.filter((node) => node.kind === 'entry' && (!node.parent_id || !folderIds.has(node.parent_id)));
 
   return (
     <div ref={dndRef(drop)} data-testid='admin-shop-player' className={`${isPublishedCampaignOwner(player) ? 'bg-emerald-900/35' : ''}${isOver && canDrop ? ' bg-p1-hover' : ''}`}>
@@ -124,6 +127,12 @@ function ShopPlayer({ player }: { player: AdminPlayer }) {
   );
 }
 
+function openShopTab(event: { preventDefault: () => void; stopPropagation: () => void }, path: string) {
+  event.preventDefault();
+  event.stopPropagation();
+  window.open(path, '_blank', 'noopener');
+}
+
 function FolderBlock({ folder, shops, ownerId }: { folder: AdminShopNode; shops: AdminShopNode[]; ownerId: string }) {
   const [{ isDragging }, drag] = useDrag(() => ({
     type: FOLDER_TYPE,
@@ -132,7 +141,7 @@ function FolderBlock({ folder, shops, ownerId }: { folder: AdminShopNode; shops:
   }), [folder.id, folder.name, ownerId]);
   return (
     <div className={isDragging ? 'opacity-40' : ''}>
-      <div ref={dndRef(drag)} className='flex cursor-grab items-center gap-2 py-2'>
+      <div ref={dndRef(drag)} className='flex cursor-grab items-center gap-2 py-2' onContextMenu={(event) => openShopTab(event, shopFolderPath(folder.id))}>
         <Folder size={18} className='shrink-0 text-p1-muted' />
         <span className='truncate font-semibold'>{folder.name}</span>
         <span className='text-xs text-p1-muted'>{shops.length} shop{shops.length === 1 ? '' : 's'}</span>
@@ -151,7 +160,7 @@ function ShopCard({ shop, ownerId, nested = false }: { shop: AdminShopNode; owne
     collect: (monitor) => ({ isDragging: monitor.isDragging() }),
   }), [shop.id, shop.name, ownerId]);
   return (
-    <div ref={dndRef(drag)} className={`flex cursor-grab items-center gap-2 py-1${nested ? ' pl-6' : ''}${isDragging ? ' opacity-40' : ''}`}>
+    <div ref={dndRef(drag)} className={`flex cursor-grab items-center gap-2 py-1${nested ? ' pl-6' : ''}${isDragging ? ' opacity-40' : ''}`} onContextMenu={(event) => openShopTab(event, `/shops/view/${encodeURIComponent(shop.id)}`)}>
       <Store size={16} className='shrink-0 text-p1-muted' />
       <span className='truncate'>{shop.name}</span>
     </div>
