@@ -39,7 +39,7 @@ const wanderer = {
   img: 'systems/pf2e/icons/default-icons/character.svg',
   system: {
     details: { gender: { value: 'He' }, level: { value: 2 } },
-    attributes: { hp: { value: 17 } },
+    attributes: { hp: { value: 17, temp: 4 } },
     resources: { heroPoints: { value: 1 } },
   },
   items: [
@@ -94,6 +94,7 @@ describe('foundry identity seed', () => {
     expect(seed.details.background?.id).toBe(80);
     expect(seed.details.class?.id).toBe(25);
     expect(seed.hp_current).toBe(17);
+    expect(seed.hp_temp).toBe(4);
     expect(seed.hero_points).toBe(1);
     expect(seed.details.info?.gender).toBe('He');
     const body = mergeFoundrySeedIntoCreateBody(
@@ -112,5 +113,6 @@ describe('foundry identity seed', () => {
     expect((patch.details as { ancestry?: { name: string } }).ancestry?.name).toBe('Elf');
     expect(patch.operation_data).toEqual({ selections: {} });
     expect(patch.hp_current).toBe(17);
+    expect(patch.hp_temp).toBe(4);
   });
 });

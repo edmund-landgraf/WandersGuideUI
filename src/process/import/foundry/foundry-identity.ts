@@ -144,6 +144,7 @@ export type FoundryIdentitySeed = {
   details: NonNullable<Character['details']>;
   operation_data: NonNullable<Character['operation_data']>;
   hp_current?: number;
+  hp_temp?: number;
   hero_points?: number;
   matched: Partial<Record<FoundryIdentitySlot, string>>;
   unresolved: { slot: FoundryIdentitySlot; label: string; reason: string }[];
@@ -169,7 +170,7 @@ export async function buildFoundryIdentitySeed(
   const portrait = resolveFoundryPortraitUrl(foundryOrigin, actor);
   if (portrait) details.image_url = portrait;
 
-  const system = actor.system as { details?: Record<string, unknown>; attributes?: { hp?: { value?: unknown } }; resources?: { heroPoints?: { value?: unknown } } } | undefined;
+  const system = actor.system as { details?: Record<string, unknown>; attributes?: { hp?: { value?: unknown; temp?: unknown } }; resources?: { heroPoints?: { value?: unknown } } } | undefined;
   const rawDetails = system?.details ?? {};
   const readDetail = (key: string) => {
     const value = (rawDetails as Record<string, { value?: unknown } | unknown>)[key];
@@ -221,6 +222,7 @@ export async function buildFoundryIdentitySeed(
     details,
     operation_data: { selections },
     hp_current: readNumber(system?.attributes?.hp?.value),
+    hp_temp: readNumber(system?.attributes?.hp?.temp),
     hero_points: readNumber(system?.resources?.heroPoints?.value),
     matched,
     unresolved,
@@ -234,6 +236,7 @@ export function hasFoundryIdentityContent(seed: FoundryIdentitySeed): boolean {
       seed.details.class ||
       seed.details.image_url ||
       seed.hp_current != null ||
+      seed.hp_temp != null ||
       seed.hero_points != null ||
       (seed.details.info && Object.values(seed.details.info).some((value) => value)),
   );
@@ -260,6 +263,7 @@ export function foundryIdentityUpdatePatch(
       identityMatchedSourceIds(seed),
     ),
     ...(seed.hp_current != null ? { hp_current: seed.hp_current } : {}),
+    ...(seed.hp_temp != null ? { hp_temp: seed.hp_temp } : {}),
     ...(seed.hero_points != null ? { hero_points: seed.hero_points } : {}),
   };
 }
@@ -276,6 +280,7 @@ export function mergeFoundrySeedIntoCreateBody(
     content_sources: body.content_sources ?? { enabled: [COMMON_CORE_ID] },
   };
   if (seed.hp_current != null) merged.hp_current = seed.hp_current;
+  if (seed.hp_temp != null) merged.hp_temp = seed.hp_temp;
   if (seed.hero_points != null) merged.hero_points = seed.hero_points;
   return merged;
 }

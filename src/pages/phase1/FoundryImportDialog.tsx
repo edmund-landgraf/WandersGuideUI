@@ -98,7 +98,16 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
     const base = seed && hasFoundryIdentityContent(seed)
       ? foundryIdentityUpdatePatch(seed, existing)
       : {};
-    const withLoadout = mergeLoadoutIntoUpdatePatch(base, loadout);
+    // HP and hero points are session state, not build identity. They must be
+    // copied even when this character already has ancestry/background/class
+    // and should not receive another identity patch.
+    const withSession = {
+      ...base,
+      ...(seed?.hp_current != null && !Object.hasOwn(base, 'hp_current') ? { hp_current: seed.hp_current } : {}),
+      ...(seed?.hp_temp != null && !Object.hasOwn(base, 'hp_temp') ? { hp_temp: seed.hp_temp } : {}),
+      ...(seed?.hero_points != null && !Object.hasOwn(base, 'hero_points') ? { hero_points: seed.hero_points } : {}),
+    };
+    const withLoadout = mergeLoadoutIntoUpdatePatch(withSession, loadout);
     if (!choices?.selections || !Object.keys(choices.selections).length) return withLoadout;
     const prev = (withLoadout.operation_data as Character['operation_data'] | undefined) ?? existing?.operation_data;
     return {

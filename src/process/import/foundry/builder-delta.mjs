@@ -28,7 +28,7 @@ export function findBuilderCharacter(characters, { wgId, worldId, actorId, host,
   return { action: "create" };
 }
 
-const SESSION = new Set(["hp_current", "hp_temp", "hero_points", "conditions", "effects", "spell_slots", "focus_points", "shield_hp", "broken"]);
+const SESSION = ["hp_current", "hp_temp", "hero_points", "conditions", "effects", "spell_slots", "focus_points", "shield_hp", "broken"];
 
 /**
  * Persistent builder columns only. A collection is the full next column or it is omitted.
@@ -47,7 +47,13 @@ export function planBuilderUpdate(character, proposal) {
     rows.push({ field: "level", status: "write", note: "Class features are not rebuilt until the character is opened." });
   }
   for (const field of SESSION) {
-    if (proposal[field] != null) rows.push({ field, status: "not applied" });
+    // Session state is intentionally writable from Foundry. An absent field
+    // means the bridge could not read it; null/empty values are meaningful
+    // clears and must not be silently discarded.
+    if (Object.hasOwn(proposal, field) && proposal[field] !== undefined) {
+      body[field] = proposal[field];
+      rows.push({ field, status: "write" });
+    }
   }
   if (proposal.inventory) {
     const current = character.inventory ?? [];
