@@ -573,12 +573,22 @@ export async function getPublishedShop(userId: string, token: string) {
   const row = asNode(found.data) as unknown as { name?: string; snapshot?: ShopDraft; published_at?: string | null } | null;
   const payload = Array.isArray(found.data) ? (found.data[0] as typeof row) : row;
   if (!payload?.snapshot) return err("NOT_FOUND", "Published shop not found.");
+  const folderLookup = await rest(
+    userId,
+    "GET",
+    `syndicated_public_folder_entries?content_kind=eq.${SHOP_CONTENT_KIND}&public_token=eq.${encodeURIComponent(token)}&select=folder_name`,
+  );
+  const folderRow = folderLookup.ok && Array.isArray(folderLookup.data)
+    ? folderLookup.data[0] as { folder_name?: string | null }
+    : null;
+  const folder = folderRow?.folder_name?.trim() || null;
   const origin = publicAssetOrigin();
   return ok({
     name: payload.name,
     snapshot: payload.snapshot,
     publishedAt: payload.published_at ?? null,
     publicUrl: `${origin}/shops/s/${encodeURIComponent(token)}`,
+    folder,
   });
 }
 

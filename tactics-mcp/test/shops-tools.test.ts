@@ -78,6 +78,12 @@ function installFetch() {
       if (sources) rows = rows.filter((row) => sources.includes(row.content_source_id));
       return jsonResponse({ status: "success", data: rows });
     }
+    if (url.includes("/rest/v1/syndicated_public_folder_entries")) {
+      const token = decodeURIComponent(url.split("public_token=eq.")[1]?.split("&")[0] ?? "");
+      const published = nodes.find((row) => row.public_token === token && row.published);
+      const folder = published ? nodes.find((row) => row.id === published.parent_id && row.kind === "folder" && row.published) : null;
+      return jsonResponse(published && folder ? [{ folder_name: folder.name }] : []);
+    }
     if (url.includes("/rest/v1/syndicated_public")) {
       const token = decodeURIComponent(url.split("public_token=eq.")[1]?.split("&")[0] ?? "");
       const published = nodes.find((row) => row.public_token === token && row.published);
@@ -177,10 +183,72 @@ test("create, rename, resize, add and remove shop lines from both catalogs", asy
     assert.equal(publishedBody.publicUrl, `https://wgui.wandersguide.site/shops/s/${token}`);
     const publicShop = await mcp.callTool({ name: "get_published_shop", arguments: { token } });
     assert.equal(publicShop.isError, undefined);
+    const publishedPayload = publicShop.structuredContent as {
+      name: string;
+      folder: string | null;
+      snapshot: { stock: { name: string; quantity?: number; level: number; price: string; rarity: string; group: string; description: string }[] };
+    };
+    assert.equal(publishedPayload.folder, null);
+    assert.ok(publishedPayload.snapshot.stock.length >= 1);
+    assert.equal(typeof publishedPayload.snapshot.stock[0].name, "string");
+    assert.equal(typeof publishedPayload.snapshot.stock[0].description, "string");
 
     const folder = await mcp.callTool({ name: "create_shop_folder", arguments: { name: "Town" } });
     const folderId = (folder.structuredContent as { shop: { id: string } }).shop.id;
     await mcp.callTool({ name: "move_shop", arguments: { shopId: shop.id, parentId: folderId } });
+  } finally {
+    await close();
+  }
+});
+
+test("get_published_shop returns folder only when the parent folder is published", async () => {
+  nodes.length = 0;
+  resetShopCatalogCache();
+  const { mcp, close } = await clientFor(["read", "write"]);
+  try {
+    const created = await mcp.callTool({
+      name: "create_shop",
+      arguments: { name: "Corner", generate: true, sources: ["wanderers-guide"], books: [1], size: 1 },
+    });
+    const shopId = (created.structuredContent as { shop: { id: string } }).shop.id;
+    const published = await mcp.callTool({ name: "publish_shop", arguments: { shopId } });
+    const token = (published.structuredContent as { shop: { public_token: string } }).shop.public_token;
+
+    const root = await mcp.callTool({ name: "get_published_shop", arguments: { token } });
+    assert.equal(root.isError, undefined);
+    const rootBody = root.structuredContent as { folder: string | null; snapshot: { stock: unknown[] } };
+    assert.equal(rootBody.folder, null);
+    const stockCount = rootBody.snapshot.stock.length;
+    assert.ok(stockCount >= 1);
+
+    const folder = await mcp.callTool({ name: "create_shop_folder", arguments: { name: "Dockside" } });
+    const folderId = (folder.structuredContent as { shop: { id: string } }).shop.id;
+    await mcp.callTool({ name: "move_shop", arguments: { shopId, parentId: folderId } });
+
+    const unpublishedFolder = await mcp.callTool({ name: "get_published_shop", arguments: { token } });
+    assert.equal(unpublishedFolder.isError, undefined);
+    const unpublishedBody = unpublishedFolder.structuredContent as { folder: string | null; snapshot: { stock: unknown[] } };
+    assert.equal(unpublishedBody.folder, null, "unpublished folder name must not leak on anonymous read");
+    assert.equal(unpublishedBody.snapshot.stock.length, stockCount);
+
+    const folderNode = nodes.find((row) => row.id === folderId);
+    assert.ok(folderNode);
+    folderNode.published = true;
+
+    const withFolder = await mcp.callTool({ name: "get_published_shop", arguments: { token } });
+    assert.equal(withFolder.isError, undefined);
+    const withFolderBody = withFolder.structuredContent as { folder: string | null; snapshot: { stock: unknown[] } };
+    assert.equal(withFolderBody.folder, "Dockside");
+    assert.equal(withFolderBody.snapshot.stock.length, stockCount);
+
+    const missing = await mcp.callTool({ name: "get_published_shop", arguments: { token: "not-a-real-token" } });
+    assert.equal(missing.isError, true);
+    assert.equal((missing.structuredContent as { code: string }).code, "NOT_FOUND");
+
+    await mcp.callTool({ name: "unpublish_shop", arguments: { shopId } });
+    const unpublishedShop = await mcp.callTool({ name: "get_published_shop", arguments: { token } });
+    assert.equal(unpublishedShop.isError, true);
+    assert.equal((unpublishedShop.structuredContent as { code: string }).code, "NOT_FOUND");
   } finally {
     await close();
   }

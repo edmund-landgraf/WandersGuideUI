@@ -63,7 +63,7 @@ export function registerShops(server: McpServer, userId: () => string) {
 
   server.registerTool("get_published_shop", {
     title: "Get published shop",
-    description: "Published snapshot from syndicated_public by public token.",
+    description: "Published snapshot from syndicated_public by public token. folder is the parent folder name when that folder is published, otherwise null.",
     annotations: readOnly,
     inputSchema: { token: z.string() },
   }, async (args) => fromResult(await getPublishedShop(userId(), args.token), "Published shop"));
