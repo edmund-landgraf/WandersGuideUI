@@ -1,3 +1,4 @@
+import '../phase1/phase1.css';
 import { ENABLED_OAUTH_PROVIDERS, signInWithOAuthProvider } from '@auth/campaign-auth';
 import { fetchContentAll, fetchContentById, fetchContentSources } from '@content/content-store';
 import { StrictMode, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -37,6 +38,7 @@ import { collectShopCards, loadShopFoundryLookup, shopExportHtml, shopFoundryMan
 import { formatShopPushResult, pushShopManifestToFoundry, shopManifestSkipped, shopPushResultFailed } from './shops-foundry-push';
 import { ShopsLibrary } from './shops-library';
 import { readGroupingsPreference, ShopDocument, ShopFolderDirectory, ShopProse, ShopsPublic, writeGroupingsPreference } from './shops-public';
+import { DEFAULT_SHOP_PAGE_STYLE, resolveShopPageStyle, ShopPageStyleToggle } from './shops-style';
 import { SHOP_CONTENT_KIND, shopDraft, shopPublicUrl, shopTrace, shopTraceStart, stockCatalogId, stockSource, type ShopDraft, type ShopPageStyle } from './shops-syndicate';
 import { insertNode, listOwned, readPublicTokenById, updateOwned } from '../../syndication/store';
 
@@ -484,7 +486,7 @@ function ShopsPage() {
   const [stockCount, setStockCount] = useState(STOCK_COUNT);
   const [markup, setMarkup] = useState(0);
   const [game, setGame] = useState<'pathfinder' | 'starfinder'>('pathfinder');
-  const [pageStyle, setPageStyle] = useState<ShopPageStyle>('homebrew-v3');
+  const [pageStyle, setPageStyle] = useState<ShopPageStyle>(DEFAULT_SHOP_PAGE_STYLE);
   const [shopName, setShopName] = useState('');
   const [shopDescription, setShopDescription] = useState('');
   const [descriptionFull, setDescriptionFull] = useState(false);
@@ -679,7 +681,7 @@ function ShopsPage() {
       const savedBooks = draft.books ?? [];
       const nextGame = savedBooks.length > 0 && savedBooks.every((id) => starfinderIds.has(id)) ? 'starfinder' : 'pathfinder';
       setGame(nextGame);
-      setPageStyle(draft.style === 'homebrew-v3' || draft.style === 'default' ? draft.style : nextGame === 'starfinder' ? 'default' : 'homebrew-v3');
+      setPageStyle(resolveShopPageStyle(draft.style));
       setStockCount(Math.max(1, Math.min(500, draft.size ?? (loaded.length || STOCK_COUNT))));
       setShopName(node?.name ?? '');
       setShopDescription(draft.description ?? '');
@@ -703,23 +705,7 @@ function ShopsPage() {
   }, [loading, items]);
 
   return (
-    <div className='dark min-h-screen bg-background font-sans text-foreground antialiased'>
-      <div className='bg-pattern' />
-      <main className='relative z-10 min-h-screen bg-radial from-gray-800 to-gray-900'>
-        <LauncherHeader />
-        <section className='px-8 pt-10 pb-16'>
-          <div className='mx-auto grid max-w-6xl gap-6'>
-            <div>
-              <div className='flex flex-wrap items-end justify-between gap-4'>
-              <h1 className='font-heading text-4xl text-foreground'>Shops</h1>
-              <a className='text-sm text-muted-foreground underline' href='/shops/library'>Saved shops</a>
-              </div>
-              <p className='mt-3 max-w-xl text-sm leading-6 text-muted-foreground'>
-                Pick a counter, a settlement, and a level range. A bell curve puts most items near the middle of that range. An even spread gives every level the same chance. Rarity follows a weighted mix (mostly common, some uncommon,
-                a little rare) unless you check specific rarities. Each line has a quantity, and any shop can roll a
-                formula. Generate again to reshuffle and lean away from the last counter.
-              </p>
-            </div>
+    <>
             <form
               className='flex flex-wrap items-end gap-4 rounded-xl bg-white/5 p-6 ring-1 ring-white/20'
               onSubmit={(event) => {
@@ -885,7 +871,6 @@ function ShopsPage() {
                   onChange={(event) => {
                     const next = event.target.value === 'starfinder' ? 'starfinder' : 'pathfinder';
                     setGame(next);
-                    setPageStyle(next === 'starfinder' ? 'default' : 'homebrew-v3');
                     if (next === 'starfinder') {
                       setEnabledBooks(books.filter((book) => book.group === 'starfinder-core').map((book) => book.id));
                       setDrawFromPf2e(false);
@@ -899,17 +884,10 @@ function ShopsPage() {
                   <option value='starfinder'>Starfinder</option>
                 </select>
               </label>
-              <label className='grid gap-2 text-sm text-muted-foreground'>
-                Style
-                <select
-                  className='rounded-lg bg-card px-3 py-2 text-foreground ring-1 ring-white/15'
-                  value={pageStyle}
-                  onChange={(event) => setPageStyle(event.target.value as ShopPageStyle)}
-                >
-                  <option value='default'>Default</option>
-                  <option value='homebrew-v3'>Homebrew V3</option>
-                </select>
-              </label>
+              <div className='grid gap-2 text-sm text-muted-foreground'>
+                <span>Style</span>
+                <ShopPageStyleToggle value={pageStyle} onChange={setPageStyle} />
+              </div>
               </div>
               <div className={generatorTab === 'advanced' ? 'grid basis-full gap-4' : 'hidden'} role='tabpanel'>
                 <div className='flex flex-wrap items-end gap-6'>
@@ -1122,7 +1100,7 @@ function ShopsPage() {
                           url.searchParams.set('id', node.id);
                           history.replaceState({}, '', url);
                           window.open(`/shops/view/${encodeURIComponent(node.id)}`, '_blank', 'noopener');
-                          setSaveNote(openedId ? 'Saved.' : 'Saved. Open Saved shops to publish it.');
+                          setSaveNote(openedId ? 'Saved.' : 'Saved. Open the Saved tab to publish it.');
                         })
                         .catch((cause: unknown) => {
                           const message = cause instanceof Error ? cause.message : 'Could not save this shop.';
@@ -1362,9 +1340,6 @@ function ShopsPage() {
                 </div>
               )}
             </div>
-          </div>
-        </section>
-      </main>
       {picking && stock && (
         <ShopAddItemPicker
           items={activeItems}
@@ -1459,6 +1434,71 @@ function ShopsPage() {
           </div>
         </div>
       )}
+    </>
+  );
+}
+
+type ShopsMainTab = 'generate' | 'saved';
+
+function shopsMainTabFromPath() {
+  const path = location.pathname.replace(/\/$/, '') || '/';
+  return path === '/shops/library' ? 'saved' : 'generate';
+}
+
+function ShopsWorkspace() {
+  const [tab, setTab] = useState<ShopsMainTab>(shopsMainTabFromPath);
+
+  useEffect(() => {
+    const onPop = () => setTab(shopsMainTabFromPath());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const goTab = (next: ShopsMainTab) => {
+    if (next === tab) return;
+    const url = new URL(location.href);
+    url.pathname = next === 'saved' ? '/shops/library' : '/shops';
+    if (next === 'saved') url.searchParams.delete('id');
+    history.pushState({}, '', url);
+    setTab(next);
+  };
+
+  const tabClass = (active: boolean) =>
+    `cursor-pointer rounded-t-lg px-4 py-2 text-sm ${active ? 'bg-white/10 text-foreground' : 'text-muted-foreground'}`;
+
+  return (
+    <div className='dark min-h-screen bg-background font-sans text-foreground antialiased'>
+      <div className='bg-pattern' />
+      <main className='relative z-10 min-h-screen bg-radial from-gray-800 to-gray-900'>
+        <LauncherHeader />
+        <section className='px-8 pt-10 pb-16'>
+          <div className='mx-auto grid max-w-6xl gap-6'>
+            <div>
+              <h1 className='font-heading text-4xl text-foreground'>Shops</h1>
+              <div className='mt-4 flex gap-1 border-b border-white/10' role='tablist' aria-label='Shops'>
+                <button className={tabClass(tab === 'generate')} type='button' role='tab' aria-selected={tab === 'generate'} onClick={() => goTab('generate')}>
+                  Generate
+                </button>
+                <button className={tabClass(tab === 'saved')} type='button' role='tab' aria-selected={tab === 'saved'} onClick={() => goTab('saved')}>
+                  Saved
+                </button>
+              </div>
+            </div>
+            {tab === 'generate' ? (
+              <>
+                <p className='max-w-xl text-sm leading-6 text-muted-foreground'>
+                  Pick a counter, a settlement, and a level range. A bell curve puts most items near the middle of that range. An even spread gives every level the same chance. Rarity follows a weighted mix (mostly common, some uncommon,
+                  a little rare) unless you check specific rarities. Each line has a quantity, and any shop can roll a
+                  formula. Generate again to reshuffle and lean away from the last counter.
+                </p>
+                <ShopsPage />
+              </>
+            ) : (
+              <ShopsLibrary embedded />
+            )}
+          </div>
+        </section>
+      </main>
     </div>
   );
 }
@@ -1604,7 +1644,7 @@ function ShopDraftView({ id }: { id: string }) {
       cartKey={id}
       name={page.name}
       stock={page.draft.stock}
-      homebrew={page.draft.style === 'homebrew-v3'}
+      pageStyle={resolveShopPageStyle(page.draft.style)}
       description={page.draft.description}
       folder={page.folder}
       allowFoundryPush
@@ -1620,8 +1660,7 @@ function ShopsApp() {
   if (published) return <ShopsPublic token={decodeURIComponent(published[1])} />;
   if (view) return <ShopDraftView id={decodeURIComponent(view[1])} />;
   if (folder) return <ShopFolderDirectory id={decodeURIComponent(folder[1])} />;
-  if (path === '/shops/library') return <ShopsLibrary />;
-  return <ShopsPage />;
+  return <ShopsWorkspace />;
 }
 
 const root = document.getElementById('root') as HTMLElement;

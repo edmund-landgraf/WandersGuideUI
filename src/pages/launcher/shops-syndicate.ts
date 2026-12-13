@@ -43,7 +43,7 @@ export type ShopStockRow = {
   catalog?: string;
 };
 
-export type ShopPageStyle = 'default' | 'homebrew-v3';
+export type ShopPageStyle = 'default' | 'homebrew-v3' | 'wgu';
 
 export type ShopDraft = {
   preset: ShopPresetId;

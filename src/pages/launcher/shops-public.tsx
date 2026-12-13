@@ -9,13 +9,23 @@ import { normalizeMarkdownTables, resolveAonHref, toStandard2eProse } from '@uti
 import { ShopPopout } from './shop-popout';
 import { fetchPf2eEquipmentText, fillMissingShopAon, fillMissingShopPrices, loadShopAonIndex, loadShopPriceIndex, priceFromStatBlock } from './shops-pf2e';
 import { listOwned, readPublic, readPublicFolder } from '../../syndication/store';
-import { folderUsesHomebrew, levelSpan, ownerFolderDirectory, publicFolderDirectory, type FolderDirectory } from './shops-folder';
+import { folderShopVariant, levelSpan, ownerFolderDirectory, publicFolderDirectory, type FolderDirectory } from './shops-folder';
 import { LauncherHeader } from './launcher-header';
 import { asContentType, loadShopFoundryLookup, shopLootActorManifest, shopStockFoundryManifest, type ShopFoundryLookup } from './shops-export';
 import { formatShopPushResult, pushShopManifestToFoundry, shopManifestSkipped, shopPushResultFailed } from './shops-foundry-push';
 import { cartFoundryTitle, cartLineKey, cartTotalGp, itemCopper, lineGold, readShopCart, writeShopCart, type ShopCartLine } from './shops-cart';
 import { formatCopperOffer, formulaCopper, priceAsGp, shelfFromLabels, SHOP_SHELVES } from './shops-generate';
-import { SHOP_CONTENT_KIND, shopTraceStart, type ShopDraft, type ShopStockRow } from './shops-syndicate';
+import {
+  DEFAULT_SHOP_PAGE_STYLE,
+  resolveShopPageStyle,
+  shopChromeClasses,
+  shopSheetVariant,
+  ShopPageStyleToggle,
+  ShopWguHeader,
+  ShopWguShell,
+  type ShopSheetVariant,
+} from './shops-style';
+import { SHOP_CONTENT_KIND, shopTraceStart, type ShopDraft, type ShopPageStyle, type ShopStockRow } from './shops-syndicate';
 import type { SyndicatedNode } from '../../syndication/nodes';
 
 export function prepareShopProse(text: string) {
@@ -323,39 +333,58 @@ function shownPrice(price: string, inGp: boolean) {
   return inGp ? priceAsGp(plain) : plain;
 }
 
-function StockName({ row, homebrew = false, inGp = false }: { row: ShopStockRow; homebrew?: boolean; inGp?: boolean }) {
+function stockNameVariant(homebrew: boolean, variant?: ShopSheetVariant): ShopSheetVariant {
+  return variant ?? (homebrew ? 'homebrew' : 'modern');
+}
+
+function StockName({ row, homebrew = false, variant, inGp = false }: { row: ShopStockRow; homebrew?: boolean; variant?: ShopSheetVariant; inGp?: boolean }) {
+  const sheet = stockNameVariant(homebrew, variant);
+  const brew = sheet === 'homebrew';
   const description = useShopItemText(row);
+  const cardClassName = brew
+    ? 'w-[360px] max-h-[min(50vh,420px)] overflow-y-auto bg-[#f7edd4] p-4 text-left text-[#1c140c] shadow-2xl ring-1 ring-[#8a5a22]'
+    : sheet === 'wgu'
+      ? 'w-[360px] max-h-[min(50vh,420px)] overflow-y-auto rounded-[var(--p1-radius)] bg-p1-surface p-4 text-left text-p1-text shadow-lg ring-1 ring-p1-border'
+      : 'w-[360px] max-h-[min(50vh,420px)] overflow-y-auto rounded-xl bg-[#1c1c1c] p-4 text-left text-[#fafafa] shadow-2xl ring-1 ring-white/25';
+  const titleClassName = brew
+    ? 'font-serif text-lg text-[#6b1d14]'
+    : sheet === 'wgu'
+      ? 'font-heading text-base text-p1-text'
+      : 'font-heading text-base text-[#fafafa]';
+  const metaClass = brew
+    ? 'text-[11px] uppercase tracking-wide text-[#5c4630]'
+    : sheet === 'wgu'
+      ? 'text-[11px] uppercase tracking-wide text-p1-muted'
+      : 'text-[11px] uppercase tracking-wide text-[#b5b5b5]';
   return (
     <span className='inline-flex items-baseline gap-2'>
     <ShopPopout
       label={row.name}
       href={row.aon}
-      cardClassName={homebrew
-        ? 'w-[360px] max-h-[min(50vh,420px)] overflow-y-auto bg-[#f7edd4] p-4 text-left text-[#1c140c] shadow-2xl ring-1 ring-[#8a5a22]'
-        : 'w-[360px] max-h-[min(50vh,420px)] overflow-y-auto rounded-xl bg-[#1c1c1c] p-4 text-left text-[#fafafa] shadow-2xl ring-1 ring-white/25'}
-      titleClassName={homebrew ? 'font-serif text-lg text-[#6b1d14]' : 'font-heading text-base text-[#fafafa]'}
+      cardClassName={cardClassName}
+      titleClassName={titleClassName}
     >
-      <p className={homebrew ? 'text-[11px] uppercase tracking-wide text-[#5c4630]' : 'text-[11px] uppercase tracking-wide text-[#b5b5b5]'}>
+      <p className={metaClass}>
         Level {row.level} · {row.rarity} · {shelfGroup(row)} · {sourceLabel(row)}
       </p>
       {row.traits.length > 0 && (
         <div className='mt-2 flex flex-wrap gap-1'>
           {row.traits.map((name) => (
-            <span key={name} className={homebrew ? 'rounded bg-[#6b1d14]/10 px-1.5 py-0.5 text-[10px] uppercase text-[#6b1d14]' : 'rounded bg-white/10 px-1.5 py-0.5 text-[10px] uppercase text-[#d4d4d4]'}>
+            <span key={name} className={brew ? 'rounded bg-[#6b1d14]/10 px-1.5 py-0.5 text-[10px] uppercase text-[#6b1d14]' : sheet === 'wgu' ? 'rounded bg-p1-inset px-1.5 py-0.5 text-[10px] uppercase text-p1-muted' : 'rounded bg-white/10 px-1.5 py-0.5 text-[10px] uppercase text-[#d4d4d4]'}>
               {name}
             </span>
           ))}
         </div>
       )}
-      <p className={homebrew ? 'mt-3 text-xs text-[#5c4630]' : 'mt-3 text-xs text-[#b5b5b5]'}>
+      <p className={brew ? 'mt-3 text-xs text-[#5c4630]' : sheet === 'wgu' ? 'mt-3 text-xs text-p1-muted' : 'mt-3 text-xs text-[#b5b5b5]'}>
         {shownPrice(row.price, inGp)}
         {row.bulk ? ` · Bulk ${row.bulk}` : ''}
       </p>
       {description && (
         <ShopProse
           text={description}
-          homebrew={homebrew}
-          className={homebrew ? 'mt-3 text-sm leading-6 text-[#1c140c]' : 'mt-3 text-sm leading-6 text-[#f4f4f5]'}
+          homebrew={brew}
+          className={brew ? 'mt-3 text-sm leading-6 text-[#1c140c]' : sheet === 'wgu' ? 'mt-3 text-sm leading-6 text-p1-text' : 'mt-3 text-sm leading-6 text-[#f4f4f5]'}
         />
       )}
     </ShopPopout>
@@ -365,7 +394,7 @@ function StockName({ row, homebrew = false, inGp = false }: { row: ShopStockRow;
         target='_blank'
         rel='noreferrer'
         title='Archives of Nethys'
-        className={homebrew ? 'text-[11px] uppercase tracking-wide text-[#6b1d14] underline' : 'text-[11px] uppercase tracking-wide underline'}
+        className={brew ? 'text-[11px] uppercase tracking-wide text-[#6b1d14] underline' : sheet === 'wgu' ? 'text-[11px] uppercase tracking-wide text-p1-accent underline' : 'text-[11px] uppercase tracking-wide underline'}
       >
         AoN
       </a>
@@ -432,11 +461,14 @@ function StockTitleSearch({
   value,
   onChange,
   homebrew = false,
+  variant,
 }: {
   value: string;
   onChange: (value: string) => void;
   homebrew?: boolean;
+  variant?: ShopSheetVariant;
 }) {
+  const sheet = stockNameVariant(homebrew, variant);
   return (
     <input
       type='search'
@@ -444,9 +476,11 @@ function StockTitleSearch({
       placeholder='Search items'
       aria-label='Search items'
       onChange={(event) => onChange(event.target.value)}
-      className={homebrew
+      className={sheet === 'homebrew'
         ? 'w-56 rounded border border-[#6b3a1f]/40 bg-transparent px-2 py-1 font-serif text-sm'
-        : 'w-56 rounded-lg bg-white/5 px-3 py-1.5 text-sm text-foreground ring-1 ring-white/20'}
+        : sheet === 'wgu'
+          ? 'w-56 rounded-[var(--p1-radius)] bg-p1-inset px-3 py-1.5 text-sm text-p1-text ring-1 ring-p1-border'
+          : 'w-56 rounded-lg bg-white/5 px-3 py-1.5 text-sm text-foreground ring-1 ring-white/20'}
     />
   );
 }
@@ -777,7 +811,8 @@ export function ShopDocument({
   cartKey,
   name,
   stock,
-  homebrew,
+  pageStyle,
+  homebrew: homebrewProp,
   description,
   folder,
   allowFoundryPush = false,
@@ -785,12 +820,22 @@ export function ShopDocument({
   cartKey: string;
   name: string;
   stock: ShopStockRow[];
-  homebrew: boolean;
+  pageStyle?: ShopPageStyle;
+  homebrew?: boolean;
   description?: string;
   folder?: { id: string; name: string } | null;
   /** When false, visitors only get Export/Copy (no credentialed AMBA push). */
   allowFoundryPush?: boolean;
 }) {
+  const savedStyle = resolveShopPageStyle(pageStyle ?? (homebrewProp ? 'homebrew-v3' : DEFAULT_SHOP_PAGE_STYLE));
+  const [previewStyle, setPreviewStyle] = useState<ShopPageStyle | null>(null);
+  useEffect(() => {
+    setPreviewStyle(null);
+  }, [savedStyle, cartKey]);
+  const activeStyle = previewStyle ?? savedStyle;
+  const variant = shopSheetVariant(activeStyle);
+  const chrome = shopChromeClasses(variant);
+
   const [linked, setLinked] = useState(() => withKnownOffer(fillMissingShopAon(stock, new Map())));
   const [cart, setCart] = useState(readShopCart);
   useEffect(() => {
@@ -891,16 +936,22 @@ export function ShopDocument({
     saveCart(cart.map((line) => (line.key === key ? { ...line, qty: line.qty - 1 } : line)));
   };
   const table = (rows: ShopStockRow[]) => (
-    <StockTable stock={rows} homebrew={homebrew} inGp={inGp} shopId={cartKey} cart={cart} onAdd={addRow} onRemove={removeKey} />
+    <StockTable stock={rows} variant={variant} inGp={inGp} shopId={cartKey} cart={cart} onAdd={addRow} onRemove={removeKey} />
   );
-  const strip = <ShopCartStrip homebrew={homebrew} cart={cart} onRemove={removeKey} onClear={() => saveCart([])} />;
+  const strip = <ShopCartStrip variant={variant} cart={cart} onRemove={removeKey} onClear={() => saveCart([])} />;
   const foundryPayload = () => ({
     title: cart.length > 0 ? cartFoundryTitle(cart, folder?.name) : name,
     stock: cart.map((line) => ({ id: line.id, name: line.name, quantity: line.qty })),
   });
   const toggles = (
     <div className='flex flex-wrap items-center justify-end gap-4'>
-      <StockTitleSearch value={query} onChange={setQuery} homebrew={homebrew} />
+      <ShopPageStyleToggle
+        size='sm'
+        surface={variant === 'wgu' ? 'wgu' : 'modern'}
+        value={activeStyle}
+        onChange={setPreviewStyle}
+      />
+      <StockTitleSearch value={query} onChange={setQuery} variant={variant} />
       <ShopViewToggles
         useGroupings={useGroupings}
         inGp={inGp}
@@ -925,7 +976,7 @@ export function ShopDocument({
     </div>
   );
 
-  if (homebrew) {
+  if (variant === 'homebrew') {
     return (
       <div className='dark min-h-screen bg-background font-sans text-foreground antialiased'>
         <div className='bg-pattern' />
@@ -968,68 +1019,92 @@ export function ShopDocument({
     );
   }
 
+  const mainBody = (
+    <section className='px-8 pt-10 pb-16'>
+      <div className='mx-auto grid max-w-6xl gap-6'>
+        <div className='flex flex-wrap items-end justify-between gap-4'>
+          <div>
+            {folder ? (
+              <a className={chrome.folderLink} href={`/shops/folder/${encodeURIComponent(folder.id)}`}>
+                {folder.name}
+              </a>
+            ) : null}
+            <h1 className={chrome.title}>{name}</h1>
+          </div>
+          {toggles}
+        </div>
+        {description ? (
+          variant === 'wgu'
+            ? <ShopProse text={description} className='max-w-3xl text-sm leading-6 text-p1-muted' />
+            : <ShopDescription text={description} homebrew={false} />
+        ) : null}
+        {strip}
+        {query.trim() && visible.length === 0 ? (
+          <p className={chrome.empty}>No items match</p>
+        ) : sections ? (
+          <div className={chrome.panel}>
+            {sections.map((section) => (
+              <details className={`group ${chrome.sectionBorder}`} key={section.group}>
+                <summary className={chrome.summary}>
+                  <span className='mr-2 inline-block w-3 transition-transform group-open:rotate-90' aria-hidden>▸</span>
+                  {groupLabel(section.group)}
+                  <span className='ml-2 normal-case tracking-normal'>{section.rows.length}</span>
+                </summary>
+                {table(section.rows)}
+              </details>
+            ))}
+          </div>
+        ) : (
+          <div className={chrome.panel}>
+            {table(visible)}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+
+  if (variant === 'wgu') {
+    return (
+      <ShopWguShell>
+        <ShopWguHeader />
+        <main>{mainBody}</main>
+      </ShopWguShell>
+    );
+  }
+
   return (
     <div className='dark min-h-screen bg-background font-sans text-foreground antialiased'>
       <div className='bg-pattern' />
       <main className='relative z-10 min-h-screen bg-radial from-gray-800 to-gray-900'>
         <LauncherHeader />
-        <section className='px-8 pt-10 pb-16'>
-          <div className='mx-auto grid max-w-6xl gap-6'>
-            <div className='flex flex-wrap items-end justify-between gap-4'>
-              <div>
-                {folder ? (
-                  <a className='text-sm underline underline-offset-2' href={`/shops/folder/${encodeURIComponent(folder.id)}`}>
-                    {folder.name}
-                  </a>
-                ) : null}
-                <h1 className='font-heading text-4xl text-foreground'>{name}</h1>
-              </div>
-              {toggles}
-            </div>
-            {description ? <ShopDescription text={description} homebrew={false} /> : null}
-            {strip}
-            {query.trim() && visible.length === 0 ? (
-              <p className='text-sm text-muted-foreground'>No items match</p>
-            ) : sections ? (
-              <div className='overflow-hidden rounded-xl bg-white/5 ring-1 ring-white/20'>
-                {sections.map((section) => (
-                  <details className='group border-t border-white/10 first:border-t-0' key={section.group}>
-                    <summary className='cursor-pointer list-none px-4 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground marker:content-none [&::-webkit-details-marker]:hidden'>
-                      <span className='mr-2 inline-block w-3 transition-transform group-open:rotate-90' aria-hidden>▸</span>
-                      {groupLabel(section.group)}
-                      <span className='ml-2 normal-case tracking-normal'>{section.rows.length}</span>
-                    </summary>
-                    {table(section.rows)}
-                  </details>
-                ))}
-              </div>
-            ) : (
-              <div className='overflow-hidden rounded-xl bg-white/5 ring-1 ring-white/20'>
-                {table(visible)}
-              </div>
-            )}
-          </div>
-        </section>
+        {mainBody}
       </main>
     </div>
   );
 }
 
 function ShopCartStrip({
-  homebrew,
+  homebrew = false,
+  variant,
   cart,
   onRemove,
   onClear,
 }: {
-  homebrew: boolean;
+  homebrew?: boolean;
+  variant?: ShopSheetVariant;
   cart: ShopCartLine[];
   onRemove: (key: string) => void;
   onClear: () => void;
 }) {
+  const sheet = stockNameVariant(homebrew, variant);
   if (cart.length === 0) {
-    return <p className={homebrew ? 'brew-note' : 'text-sm text-muted-foreground'}>Cart is empty. Total 0 gp.</p>;
+    return (
+      <p className={sheet === 'homebrew' ? 'brew-note' : sheet === 'wgu' ? 'text-sm text-p1-muted' : 'text-sm text-muted-foreground'}>
+        Cart is empty. Total 0 gp.
+      </p>
+    );
   }
-  if (homebrew) {
+  if (sheet === 'homebrew') {
     return (
       <div className='mb-4'>
         <div className='mb-2 flex flex-wrap items-baseline justify-between gap-2'>
@@ -1061,25 +1136,28 @@ function ShopCartStrip({
       </div>
     );
   }
+  const chrome = shopChromeClasses(sheet);
   return (
-    <div className='rounded-xl bg-white/5 p-4 ring-1 ring-white/20'>
+    <div className={sheet === 'wgu' ? 'rounded-[var(--p1-radius)] bg-p1-surface p-4 ring-1 ring-p1-border' : 'rounded-xl bg-white/5 p-4 ring-1 ring-white/20'}>
       <div className='mb-3 flex flex-wrap items-baseline justify-between gap-2'>
-        <p className='text-sm font-medium text-foreground'>Cart · {cartTotalGp(cart)}</p>
+        <p className={sheet === 'wgu' ? 'text-sm font-medium text-p1-text' : 'text-sm font-medium text-foreground'}>
+          Cart · {cartTotalGp(cart)}
+        </p>
         <button className='underline underline-offset-2' type='button' onClick={onClear}>Clear cart</button>
       </div>
-      <table className='w-full text-left text-sm'>
-        <thead className='text-muted-foreground'>
+      <table className={chrome.table}>
+        <thead className={chrome.thead}>
           <tr>
-            <th className='pb-2 font-medium'>Item</th>
-            <th className='w-16 pb-2 text-right font-medium tabular-nums'>Qty</th>
-            <th className='w-24 pb-2 text-right font-medium tabular-nums'>Price</th>
-            <th className='w-20 pb-2' />
+            <th className={`${chrome.th} pb-2`}>Item</th>
+            <th className={`${chrome.th} w-16 pb-2 text-right tabular-nums`}>Qty</th>
+            <th className={`${chrome.th} w-24 pb-2 text-right tabular-nums`}>Price</th>
+            <th className={`${chrome.th} w-20 pb-2`} />
           </tr>
         </thead>
-        <tbody className='text-muted-foreground'>
+        <tbody className={sheet === 'wgu' ? 'text-p1-muted' : 'text-muted-foreground'}>
           {cart.map((line) => (
-            <tr className='border-t border-white/10' key={line.key}>
-              <td className='py-2 pr-3 text-foreground'>{line.shopName} — {line.name}</td>
+            <tr className={chrome.row} key={line.key}>
+              <td className={`py-2 pr-3 ${sheet === 'wgu' ? 'text-p1-text' : 'text-foreground'}`}>{line.shopName} — {line.name}</td>
               <td className='py-2 text-right tabular-nums'>{line.qty}</td>
               <td className='py-2 text-right tabular-nums'>{lineGold(line)}</td>
               <td className='py-2 text-right'>
@@ -1096,6 +1174,7 @@ function ShopCartStrip({
 function StockTable({
   stock,
   homebrew = false,
+  variant,
   inGp = false,
   shopId,
   cart,
@@ -1104,14 +1183,17 @@ function StockTable({
 }: {
   stock: ShopStockRow[];
   homebrew?: boolean;
+  variant?: ShopSheetVariant;
   inGp?: boolean;
   shopId: string;
   cart: ShopCartLine[];
   onAdd: (row: ShopStockRow) => void;
   onRemove: (key: string) => void;
 }) {
+  const sheet = stockNameVariant(homebrew, variant);
+  const chrome = shopChromeClasses(sheet);
   const qty = (row: ShopStockRow) => cart.find((line) => line.key === cartLineKey(shopId, row))?.qty ?? 0;
-  if (homebrew) {
+  if (sheet === 'homebrew') {
     return (
       <table>
         <thead>
@@ -1129,7 +1211,7 @@ function StockTable({
           {stock.map((row) => (
             <tr key={`${row.id}:${row.name}`}>
               <td>{row.quantity ?? 1} ×</td>
-              <td><StockName row={row} homebrew inGp={inGp} /></td>
+              <td><StockName row={row} variant='homebrew' inGp={inGp} /></td>
               <td>{row.level}</td>
               <td>{row.rarity}</td>
               <td>{shelfGroup(row)}</td>
@@ -1145,28 +1227,28 @@ function StockTable({
   }
 
   return (
-    <table className='w-full text-left text-sm'>
-      <thead className='text-muted-foreground'>
+    <table className={chrome.table}>
+      <thead className={chrome.thead}>
         <tr>
-          <th className='px-4 py-3 font-medium'>Qty</th>
-          <th className='px-4 py-3 font-medium'>Name</th>
-          <th className='px-4 py-3 font-medium'>Level</th>
-          <th className='px-4 py-3 font-medium'>Rarity</th>
-          <th className='px-4 py-3 font-medium'>Group</th>
-          <th className='px-4 py-3 font-medium'>Price</th>
-          <th className='px-4 py-3 font-medium'>Cart</th>
+          <th className={chrome.th}>Qty</th>
+          <th className={chrome.th}>Name</th>
+          <th className={chrome.th}>Level</th>
+          <th className={chrome.th}>Rarity</th>
+          <th className={chrome.th}>Group</th>
+          <th className={chrome.th}>Price</th>
+          <th className={chrome.th}>Cart</th>
         </tr>
       </thead>
       <tbody>
         {stock.map((row) => (
-          <tr className='border-t border-white/10' key={`${row.id}:${row.name}`}>
-            <td className='px-4 py-3'>{row.quantity ?? 1} ×</td>
-            <td className='px-4 py-3'><StockName row={row} inGp={inGp} /></td>
-            <td className='px-4 py-3'>{row.level}</td>
-            <td className='px-4 py-3'>{row.rarity}</td>
-            <td className='px-4 py-3'>{shelfGroup(row)}</td>
-            <td className='px-4 py-3'>{shownPrice(row.price, inGp)}</td>
-            <td className='px-4 py-3'>
+          <tr className={chrome.row} key={`${row.id}:${row.name}`}>
+            <td className={chrome.cell}>{row.quantity ?? 1} ×</td>
+            <td className={chrome.cell}><StockName row={row} variant={sheet} inGp={inGp} /></td>
+            <td className={chrome.cell}>{row.level}</td>
+            <td className={chrome.cell}>{row.rarity}</td>
+            <td className={chrome.cell}>{shelfGroup(row)}</td>
+            <td className={chrome.cell}>{shownPrice(row.price, inGp)}</td>
+            <td className={chrome.cell}>
               <CartButtons row={row} inCart={qty(row)} onAdd={onAdd} onRemove={() => onRemove(cartLineKey(shopId, row))} />
             </td>
           </tr>
@@ -1236,7 +1318,8 @@ export function ShopFolderDirectory({ id }: { id: string }) {
   if (error) return <p className='p-8 text-sm text-red-300'>{error}</p>;
   if (page === undefined) return <p className='p-8 text-sm text-muted-foreground'>Loading folder…</p>;
   if (page === null) return <p className='p-8 text-sm text-muted-foreground'>This folder is not available.</p>;
-  const homebrew = folderUsesHomebrew(page.shops);
+  const variant = folderShopVariant(page.shops);
+  const chrome = shopChromeClasses(variant);
   const saveCart = (next: ShopCartLine[]) => {
     writeShopCart(next);
     setCart(next);
@@ -1281,33 +1364,33 @@ export function ShopFolderDirectory({ id }: { id: string }) {
     shopKey: shop.cartKey,
     stock: shop.stock.map((row) => ({ id: row.id, name: row.name, quantity: row.quantity })),
   }));
-  const cell = homebrew ? undefined : 'px-4 py-3';
+  const cell = variant === 'homebrew' ? undefined : chrome.cell;
   const columns = owner ? 4 : 3;
   const table = searching ? (
     groupedHits.length === 0 ? (
-      <p className={homebrew ? 'brew-note' : 'px-4 py-3 text-sm text-muted-foreground'}>No items match</p>
+      <p className={variant === 'homebrew' ? 'brew-note' : `${chrome.cell} ${chrome.empty}`}>No items match</p>
     ) : (
       <div>
         {groupedHits.map((group) => (
           <div key={group.shop.id}>
-            <p className={homebrew ? 'brew-note' : 'px-4 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground'}>
+            <p className={variant === 'homebrew' ? 'brew-note' : `px-4 py-2 text-xs font-medium uppercase tracking-wide ${variant === 'wgu' ? 'text-p1-muted' : 'text-muted-foreground'}`}>
               <a className='underline underline-offset-2' href={group.shop.href}>
                 {group.shop.name}
               </a>
             </p>
-            <table className={homebrew ? undefined : 'w-full text-left text-sm'}>
-              <thead className={homebrew ? undefined : 'text-muted-foreground'}>
+            <table className={variant === 'homebrew' ? undefined : chrome.table}>
+              <thead className={variant === 'homebrew' ? undefined : chrome.thead}>
                 <tr>
-                  <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Name</th>
-                  <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Level</th>
-                  <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Price</th>
-                  <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Cart</th>
+                  <th className={variant === 'homebrew' ? undefined : chrome.th}>Name</th>
+                  <th className={variant === 'homebrew' ? undefined : chrome.th}>Level</th>
+                  <th className={variant === 'homebrew' ? undefined : chrome.th}>Price</th>
+                  <th className={variant === 'homebrew' ? undefined : chrome.th}>Cart</th>
                 </tr>
               </thead>
               <tbody>
                 {group.rows.map((row) => (
-                  <tr className={homebrew ? undefined : 'border-t border-white/10'} key={`${group.shop.id}:${row.id}:${row.name}`}>
-                    <td className={cell}><StockName row={row} homebrew={homebrew} /></td>
+                  <tr className={variant === 'homebrew' ? undefined : chrome.row} key={`${group.shop.id}:${row.id}:${row.name}`}>
+                    <td className={cell}><StockName row={row} variant={variant} /></td>
                     <td className={cell}>{row.level}</td>
                     <td className={cell}>{row.price}</td>
                     <td className={cell}>
@@ -1322,29 +1405,29 @@ export function ShopFolderDirectory({ id }: { id: string }) {
       </div>
     )
   ) : (
-    <table className={homebrew ? undefined : 'w-full text-left text-sm'}>
-      <thead className={homebrew ? undefined : 'text-muted-foreground'}>
+    <table className={variant === 'homebrew' ? undefined : chrome.table}>
+      <thead className={variant === 'homebrew' ? undefined : chrome.thead}>
         <tr>
-          <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Shop</th>
-          <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Items</th>
-          <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Levels</th>
-          {owner ? <th className={homebrew ? undefined : 'px-4 py-3 font-medium'}>Foundry</th> : null}
+          <th className={variant === 'homebrew' ? undefined : chrome.th}>Shop</th>
+          <th className={variant === 'homebrew' ? undefined : chrome.th}>Items</th>
+          <th className={variant === 'homebrew' ? undefined : chrome.th}>Levels</th>
+          {owner ? <th className={variant === 'homebrew' ? undefined : chrome.th}>Foundry</th> : null}
         </tr>
       </thead>
       <tbody>
         {rows.length === 0 ? (
           <tr>
-            <td className={homebrew ? undefined : 'px-4 py-3 text-muted-foreground'} colSpan={columns}>This folder is empty.</td>
+            <td className={variant === 'homebrew' ? undefined : `${chrome.cell} ${variant === 'wgu' ? 'text-p1-muted' : 'text-muted-foreground'}`} colSpan={columns}>This folder is empty.</td>
           </tr>
         ) : rows.map((row) => (
-          <tr className={homebrew ? undefined : 'border-t border-white/10'} key={row.id}>
-            <td className={homebrew ? undefined : 'px-4 py-3'}>
+          <tr className={variant === 'homebrew' ? undefined : chrome.row} key={row.id}>
+            <td className={variant === 'homebrew' ? undefined : chrome.cell}>
               <a className='underline underline-offset-2' href={row.href}>
                 {row.name}
               </a>
             </td>
-            <td className={homebrew ? undefined : 'px-4 py-3'}>{row.items}</td>
-            <td className={homebrew ? undefined : 'px-4 py-3'}>{row.levels}</td>
+            <td className={variant === 'homebrew' ? undefined : chrome.cell}>{row.items}</td>
+            <td className={variant === 'homebrew' ? undefined : chrome.cell}>{row.levels}</td>
             {owner ? (
               <td className={cell}>
                 <ShopLootActorButtons compact shopKey={row.shopKey} title={row.name} stock={row.stock} />
@@ -1367,13 +1450,13 @@ export function ShopFolderDirectory({ id }: { id: string }) {
   );
   const searchBox = (
     <div className='flex flex-wrap items-center justify-end gap-4'>
-      <StockTitleSearch value={query} onChange={setQuery} homebrew={homebrew} />
+      <StockTitleSearch value={query} onChange={setQuery} variant={variant} />
       {foundry}
     </div>
   );
-  const cartStrip = cart.length > 0 ? <ShopCartStrip homebrew={homebrew} cart={cart} onRemove={removeKey} onClear={() => saveCart([])} /> : null;
+  const cartStrip = cart.length > 0 ? <ShopCartStrip variant={variant} cart={cart} onRemove={removeKey} onClear={() => saveCart([])} /> : null;
 
-  if (homebrew) {
+  if (variant === 'homebrew') {
     return (
       <div className='dark min-h-screen bg-background font-sans text-foreground antialiased'>
         <div className='bg-pattern' />
@@ -1398,24 +1481,37 @@ export function ShopFolderDirectory({ id }: { id: string }) {
     );
   }
 
+  const folderBody = (
+    <section className='px-8 pt-10 pb-16'>
+      <div className='mx-auto grid max-w-6xl gap-6'>
+        <div className='flex flex-wrap items-end justify-between gap-4'>
+          <div>
+            <h1 className={chrome.title}>{page.name}</h1>
+            <p className={`mt-3 text-sm ${variant === 'wgu' ? 'text-p1-muted' : 'text-muted-foreground'}`}>{note}</p>
+          </div>
+          {searchBox}
+        </div>
+        {cartStrip}
+        <div className={chrome.panel}>{table}</div>
+      </div>
+    </section>
+  );
+
+  if (variant === 'wgu') {
+    return (
+      <ShopWguShell>
+        <ShopWguHeader />
+        <main>{folderBody}</main>
+      </ShopWguShell>
+    );
+  }
+
   return (
     <div className='dark min-h-screen bg-background font-sans text-foreground antialiased'>
       <div className='bg-pattern' />
       <main className='relative z-10 min-h-screen bg-radial from-gray-800 to-gray-900'>
         <LauncherHeader />
-        <section className='px-8 pt-10 pb-16'>
-          <div className='mx-auto grid max-w-6xl gap-6'>
-            <div className='flex flex-wrap items-end justify-between gap-4'>
-              <div>
-                <h1 className='font-heading text-4xl text-foreground'>{page.name}</h1>
-                <p className='mt-3 text-sm text-muted-foreground'>{note}</p>
-              </div>
-              {searchBox}
-            </div>
-            {cartStrip}
-            <div className='overflow-hidden rounded-xl bg-white/5 ring-1 ring-white/20'>{table}</div>
-          </div>
-        </section>
+        {folderBody}
       </main>
     </div>
   );
@@ -1444,9 +1540,17 @@ export function ShopsPublic({ token }: { token: string }) {
   }, [token]);
 
   const stock = page?.snapshot.stock ?? [];
-  const homebrew = page?.snapshot.style === 'homebrew-v3';
-
-  if (page) return <ShopDocument cartKey={token} name={page.name} stock={stock} homebrew={homebrew} description={page.snapshot.description} />;
+  if (page) {
+    return (
+      <ShopDocument
+        cartKey={token}
+        name={page.name}
+        stock={stock}
+        pageStyle={resolveShopPageStyle(page.snapshot.style)}
+        description={page.snapshot.description}
+      />
+    );
+  }
 
   return (
     <div className='dark min-h-screen bg-background font-sans text-foreground antialiased'>

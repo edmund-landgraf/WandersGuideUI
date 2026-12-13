@@ -1,4 +1,5 @@
 import { publicPath, type SyndicatedNode } from '../../syndication/nodes';
+import { folderShopSheetVariant, shopSheetVariant } from './shops-style';
 import { SHOP_PUBLIC_PREFIX, type ShopDraft, type ShopPageStyle, type ShopStockRow } from './shops-syndicate';
 
 export function shopFolderPath(id: string) {
@@ -112,6 +113,13 @@ export function levelSpan(stock: ShopStockRow[]) {
 }
 
 export function folderUsesHomebrew(shops: Array<Pick<FolderDirectoryShop, 'style'>>) {
-  const brew = shops.filter((shop) => (shop.style ?? 'default') === 'homebrew-v3').length;
-  return brew > 0 && brew >= shops.length - brew;
+  return folderShopSheetVariant(shops) === 'homebrew';
+}
+
+export function folderShopVariant(shops: Array<Pick<FolderDirectoryShop, 'style'>>) {
+  return folderShopSheetVariant(shops);
+}
+
+export function shopStyleToSheetVariant(style: ShopPageStyle | undefined) {
+  return shopSheetVariant(style);
 }

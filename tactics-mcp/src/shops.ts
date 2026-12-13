@@ -28,7 +28,7 @@ import {
 
 export const SHOP_CONTENT_KIND = "shop";
 export type ShopSource = "wanderers-guide" | "pf2e" | "foundry";
-export type ShopPageStyle = "default" | "homebrew-v3";
+export type ShopPageStyle = "default" | "homebrew-v3" | "wgu";
 export type SyndicatedKind = "folder" | "entry";
 
 export type ShopStockRow = {
@@ -630,7 +630,8 @@ function emptyDraft(input: Partial<ShopDraft> & { preset?: ShopPresetId; settlem
     preset: isPreset(input.preset) ? input.preset : "general",
     settlement: isSettlement(input.settlement) ? input.settlement : "village",
     markup: typeof input.markup === "number" ? input.markup : 0,
-    style: input.style === "homebrew-v3" ? "homebrew-v3" : "default",
+    style:
+      input.style === "homebrew-v3" ? "homebrew-v3" : input.style === "wgu" ? "wgu" : "default",
     description: input.description?.trim() || undefined,
     stock: input.stock ?? [],
     sources: asSources(input.sources),

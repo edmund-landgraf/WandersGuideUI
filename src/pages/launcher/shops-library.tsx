@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { SyndicatedNode } from '../../syndication/nodes';
 import { deleteOwned, insertNode, listOwned, moveNode, patchOwnedDraft, publishOwned, unpublishOwned, updateOwned, updateOwnedSnapshot } from '../../syndication/store';
 import { LauncherHeader } from './launcher-header';
 import { shopFolderPath } from './shops-folder';
-import { SHOP_CONTENT_KIND, shopPublicUrl, shopTraceStart, type ShopDraft, type ShopPageStyle } from './shops-syndicate';
+import { readGroupingsPreference, writeGroupingsPreference } from './shops-public';
+import { resolveShopPageStyle, ShopPageStyleToggle } from './shops-style';
+import { SHOP_CONTENT_KIND, shopPublicUrl, shopTraceStart, type ShopDraft } from './shops-syndicate';
 
 type ShopNode = SyndicatedNode<ShopDraft>;
 
-export function ShopsLibrary() {
+export function ShopsLibrary({ embedded = false }: { embedded?: boolean }) {
   const [rows, setRows] = useState<ShopNode[]>([]);
   const [folderName, setFolderName] = useState('');
   const [error, setError] = useState('');
@@ -17,6 +19,8 @@ export function ShopsLibrary() {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [libraryTab, setLibraryTab] = useState<'folders' | 'shops'>('folders');
+  const [useGroupings, setUseGroupings] = useState(readGroupingsPreference);
   const reload = async () => {
     const done = shopTraceStart('library list');
     const rows = (await listOwned(SHOP_CONTENT_KIND)) as ShopNode[];
@@ -47,6 +51,158 @@ export function ShopsLibrary() {
       setBusy(false);
     }
   };
+  const folderTreeProps = {
+    folders,
+    shops,
+    showRoot: true as const,
+    busy,
+    dropTarget,
+    renamingId,
+    renameDraft,
+    onRenameDraft: setRenameDraft,
+    onStartRename: (folder: ShopNode) => {
+      setRenamingId(folder.id);
+      setRenameDraft(folder.name);
+    },
+    onCancelRename: () => setRenamingId(null),
+    onCommitRename: (folder: ShopNode) => {
+      const name = renameDraft.trim();
+      if (!name || name === folder.name) {
+        setRenamingId(null);
+        return;
+      }
+      void run(async () => {
+        await updateOwned(folder, { name });
+        setRenamingId(null);
+      }, 'Folder renamed.');
+    },
+    onPublishFolder: (folder: ShopNode) => {
+      void run(() => publishOwned(folder), 'Published.');
+    },
+    onUnpublishFolder: (folder: ShopNode) => {
+      void run(() => unpublishOwned(folder), 'Unpublished. The public link is off.');
+    },
+    onDeleteFolder: (folder: ShopNode) => {
+      const inside = shops.filter((shop) => shop.parent_id === folder.id);
+      const extra = inside.length ? ` ${inside.length} shop${inside.length === 1 ? '' : 's'} inside will be deleted too.` : '';
+      if (!window.confirm(`Delete folder “${folder.name}”?${extra}`)) return;
+      void run(() => deleteOwned(folder.id), 'Folder deleted.');
+    },
+    onStartRenameShop: (shop: ShopNode) => {
+      setRenamingId(shop.id);
+      setRenameDraft(shop.name);
+    },
+    onCommitRenameShop: (shop: ShopNode) => {
+      const name = renameDraft.trim();
+      if (!name || name === shop.name) {
+        setRenamingId(null);
+        return;
+      }
+      void run(async () => {
+        await updateOwned(shop, { name });
+        setRenamingId(null);
+      }, 'Shop renamed.');
+    },
+    onDeleteShop: (shop: ShopNode) => {
+      const published = shop.published ? ' The public link will stop working.' : '';
+      if (!window.confirm(`Delete “${shop.name}”?${published}`)) return;
+      void run(() => deleteOwned(shop.id), 'Deleted.');
+    },
+    onDragTarget: setDropTarget,
+    onDropShop: (folderId: string, folderName: string, shopId: string) => {
+      const shop = shops.find((row) => row.id === shopId);
+      if (!shop) return;
+      const parentId = folderId || null;
+      if ((shop.parent_id ?? null) === parentId) return;
+      void run(() => moveNode(shop, parentId), parentId ? `Moved to ${folderName}.` : 'Moved to Root.');
+    },
+  };
+  const libraryTabClass = (active: boolean) =>
+    `rounded-t-lg px-4 py-2 text-sm ${active ? 'bg-white/10 text-foreground' : 'text-muted-foreground'}`;
+
+  const library = (
+    <>
+            {!embedded && (
+              <div>
+                <h1 className='font-heading text-4xl text-foreground'>Saved shops</h1>
+                <p className='mt-3 max-w-xl text-sm leading-6 text-muted-foreground'>
+                  Publish a shop to share a snapshot. Update replaces that snapshot and keeps the same link. Publish a folder to share its /shops/folder/ page; unpublish turns that page off. Shops inside are published separately.
+                </p>
+              </div>
+            )}
+            {embedded && (
+              <p className='max-w-xl text-sm leading-6 text-muted-foreground'>
+                Publish a shop to share a snapshot. Update replaces that snapshot and keeps the same link. Publish a folder to share its /shops/folder/ page; unpublish turns that page off. Shops inside are published separately.
+              </p>
+            )}
+            {error && <p className='text-sm text-red-300'>{error}</p>}
+            {note && <p className='text-sm text-muted-foreground'>{note}</p>}
+            <div className='overflow-hidden rounded-xl bg-white/5 ring-1 ring-white/20'>
+              <div className='flex flex-wrap items-center gap-1 border-b border-white/10 px-3 pt-3' role='tablist' aria-label='Saved library'>
+                <button className={libraryTabClass(libraryTab === 'folders')} type='button' role='tab' aria-selected={libraryTab === 'folders'} onClick={() => setLibraryTab('folders')}>
+                  Folders
+                </button>
+                <button className={libraryTabClass(libraryTab === 'shops')} type='button' role='tab' aria-selected={libraryTab === 'shops'} onClick={() => setLibraryTab('shops')}>
+                  Shops
+                </button>
+                {libraryTab === 'shops' && (
+                  <label className='mb-2 ml-auto flex items-center gap-2 pr-2 text-sm text-muted-foreground'>
+                    <input
+                      type='checkbox'
+                      checked={useGroupings}
+                      onChange={(event) => {
+                        writeGroupingsPreference(event.target.checked);
+                        setUseGroupings(event.target.checked);
+                      }}
+                    />
+                    Use groupings
+                  </label>
+                )}
+              </div>
+              {libraryTab === 'folders' ? (
+                <div className='grid gap-4 p-4' role='tabpanel'>
+                  <form
+                    className='flex flex-wrap items-end gap-3'
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const name = folderName.trim();
+                      if (!name) return;
+                      void run(async () => {
+                        await insertNode({ content_kind: SHOP_CONTENT_KIND, kind: 'folder', name, parent_id: null, draft: null });
+                        setFolderName('');
+                      }, 'Folder created.');
+                    }}
+                  >
+                    <label className='grid gap-2 text-sm text-muted-foreground'>
+                      New folder
+                      <input
+                        className='rounded-lg bg-card px-3 py-2 text-foreground ring-1 ring-white/15'
+                        value={folderName}
+                        onChange={(event) => setFolderName(event.target.value)}
+                      />
+                    </label>
+                    <button className='rounded-lg bg-card px-4 py-2 text-sm text-foreground ring-1 ring-white/15' type='submit' disabled={busy}>
+                      Create folder
+                    </button>
+                  </form>
+                  <FolderTree {...folderTreeProps} panel />
+                </div>
+              ) : (
+                <div role='tabpanel'>
+                  <ShopsTable
+                    shops={shops}
+                    folders={folders}
+                    busy={busy}
+                    useGroupings={useGroupings}
+                    run={run}
+                  />
+                </div>
+              )}
+            </div>
+    </>
+  );
+
+  if (embedded) return library;
 
   return (
     <div className='dark min-h-screen bg-background font-sans text-foreground antialiased'>
@@ -55,245 +211,212 @@ export function ShopsLibrary() {
         <LauncherHeader />
         <section className='px-8 pt-10 pb-16'>
           <div className='mx-auto grid max-w-6xl gap-6'>
-            <div className='flex flex-wrap items-end justify-between gap-4'>
-              <div>
-                <h1 className='font-heading text-4xl text-foreground'>Saved shops</h1>
-                <p className='mt-3 max-w-xl text-sm leading-6 text-muted-foreground'>
-                  Publish a shop to share a snapshot. Update replaces that snapshot and keeps the same link. Publish a folder to share its /shops/folder/ page; unpublish turns that page off. Shops inside are published separately.
-                </p>
-              </div>
-              <a className='text-sm text-muted-foreground underline' href='/shops'>
-                Generate a shop
-              </a>
-            </div>
-            <form
-              className='flex flex-wrap items-end gap-3'
-              onSubmit={(event) => {
-                event.preventDefault();
-                const name = folderName.trim();
-                if (!name) return;
-                void run(async () => {
-                  await insertNode({ content_kind: SHOP_CONTENT_KIND, kind: 'folder', name, parent_id: null, draft: null });
-                  setFolderName('');
-                }, 'Folder created.');
-              }}
-            >
-              <label className='grid gap-2 text-sm text-muted-foreground'>
-                New folder
-                <input
-                  className='rounded-lg bg-card px-3 py-2 text-foreground ring-1 ring-white/15'
-                  value={folderName}
-                  onChange={(event) => setFolderName(event.target.value)}
-                />
-              </label>
-              <button className='rounded-lg bg-card px-4 py-2 text-sm text-foreground ring-1 ring-white/15' type='submit' disabled={busy}>
-                Create folder
-              </button>
-            </form>
-            {error && <p className='text-sm text-red-300'>{error}</p>}
-            {note && <p className='text-sm text-muted-foreground'>{note}</p>}
-            <div className='flex gap-1 border-b border-white/10' role='tablist'>
-              <button
-                className='rounded-t-lg bg-white/10 px-3 py-2 text-sm text-foreground ring-1 ring-transparent'
-                type='button'
-                role='tab'
-                aria-selected
-              >
-                Main
-              </button>
-            </div>
-            <FolderTree
-              folders={folders}
-              shops={shops}
-              showRoot
-              busy={busy}
-              dropTarget={dropTarget}
-              renamingId={renamingId}
-              renameDraft={renameDraft}
-              onRenameDraft={setRenameDraft}
-              onStartRename={(folder) => {
-                setRenamingId(folder.id);
-                setRenameDraft(folder.name);
-              }}
-              onCancelRename={() => setRenamingId(null)}
-              onCommitRename={(folder) => {
-                const name = renameDraft.trim();
-                if (!name || name === folder.name) {
-                  setRenamingId(null);
-                  return;
-                }
-                void run(async () => {
-                  await updateOwned(folder, { name });
-                  setRenamingId(null);
-                }, 'Folder renamed.');
-              }}
-              onPublishFolder={(folder) => {
-                void run(() => publishOwned(folder), 'Published.');
-              }}
-              onUnpublishFolder={(folder) => {
-                void run(() => unpublishOwned(folder), 'Unpublished. The public link is off.');
-              }}
-              onDeleteFolder={(folder) => {
-                const inside = shops.filter((shop) => shop.parent_id === folder.id);
-                const extra = inside.length ? ` ${inside.length} shop${inside.length === 1 ? '' : 's'} inside will be deleted too.` : '';
-                if (!window.confirm(`Delete folder “${folder.name}”?${extra}`)) return;
-                void run(() => deleteOwned(folder.id), 'Folder deleted.');
-              }}
-              onStartRenameShop={(shop) => {
-                setRenamingId(shop.id);
-                setRenameDraft(shop.name);
-              }}
-              onCommitRenameShop={(shop) => {
-                const name = renameDraft.trim();
-                if (!name || name === shop.name) {
-                  setRenamingId(null);
-                  return;
-                }
-                void run(async () => {
-                  await updateOwned(shop, { name });
-                  setRenamingId(null);
-                }, 'Shop renamed.');
-              }}
-              onDeleteShop={(shop) => {
-                const published = shop.published ? ' The public link will stop working.' : '';
-                if (!window.confirm(`Delete “${shop.name}”?${published}`)) return;
-                void run(() => deleteOwned(shop.id), 'Deleted.');
-              }}
-              onDragTarget={setDropTarget}
-              onDropShop={(folderId, folderName, shopId) => {
-                const shop = shops.find((row) => row.id === shopId);
-                if (!shop) return;
-                const parentId = folderId || null;
-                if ((shop.parent_id ?? null) === parentId) return;
-                void run(() => moveNode(shop, parentId), parentId ? `Moved to ${folderName}.` : 'Moved to Root.');
-              }}
-            />
-            <div className='overflow-x-auto rounded-lg bg-white/5 ring-1 ring-white/20'>
-              <p className='px-2 pt-2 pb-1 text-xs uppercase tracking-wide text-muted-foreground'>Shops</p>
-              <table className='w-full text-left text-xs leading-tight'>
-                <thead className='text-muted-foreground'>
-                  <tr>
-                    <th className='px-2 py-1.5 font-medium'>Name</th>
-                    <th className='px-2 py-1.5 font-medium'>Folder</th>
-                    <th className='px-2 py-1.5 font-medium'>Status</th>
-                    <th className='px-2 py-1.5 font-medium'>Style</th>
-                    <th className='px-2 py-1.5 font-medium'>Actions</th>
-                    <th className='px-2 py-1.5 font-medium'>External link</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shops.length === 0 ? (
-                    <tr>
-                      <td className='px-2 py-3 text-muted-foreground' colSpan={6}>
-                        No saved shops yet.
-                      </td>
-                    </tr>
-                  ) : shops.map((shop) => (
-                    <tr className='border-t border-white/10' key={shop.id}>
-                      <td className='max-w-[14rem] px-2 py-1'>
-                        <a
-                          className='cursor-grab underline active:cursor-grabbing'
-                          href={`/shops?id=${encodeURIComponent(shop.id)}`}
-                          draggable
-                          onDragStart={(event) => {
-                            event.dataTransfer.setData('application/x-wgui-shop', shop.id);
-                            event.dataTransfer.effectAllowed = 'move';
-                          }}
-                        >
-                          {shop.name}
-                        </a>
-                      </td>
-                      <td className='px-2 py-1'>
-                        <select
-                          className='max-w-[9rem] rounded bg-card px-1.5 py-0.5 text-xs text-foreground ring-1 ring-white/15'
-                          value={shop.parent_id ?? ''}
-                          disabled={busy}
-                          onChange={(event) => {
-                            const parentId = event.target.value || null;
-                            void run(() => moveNode(shop, parentId), 'Folder updated.');
-                          }}
-                        >
-                          <option value=''>Root</option>
-                          {folders.map((folder) => (
-                            <option key={folder.id} value={folder.id}>{folder.name}</option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className='whitespace-nowrap px-2 py-1'>{shop.published ? 'Published' : 'Draft'}</td>
-                      <td className='px-2 py-1'>
-                        <select
-                          className='rounded bg-card px-1.5 py-0.5 text-xs text-foreground ring-1 ring-white/15'
-                          value={shop.draft?.style ?? 'default'}
-                          disabled={busy || !shop.draft}
-                          onChange={(event) => {
-                            const style = event.target.value as ShopPageStyle;
-                            void run(() => patchOwnedDraft(shop, { style }), 'Style updated.');
-                          }}
-                        >
-                          <option value='default'>Default</option>
-                          <option value='homebrew-v3'>Homebrew V3</option>
-                        </select>
-                      </td>
-                      <td className='whitespace-nowrap px-2 py-1'>
-                        <div className='flex items-center gap-0.5'>
-                          {shop.published ? (
-                            <>
-                              <button className='shop-action' type='button' disabled={busy} onClick={() => void run(() => updateOwnedSnapshot(shop), 'Snapshot updated. The public link is unchanged.')}>
-                                Update
-                              </button>
-                              <button className='shop-action' type='button' disabled={busy} onClick={() => void run(() => unpublishOwned(shop), 'Unpublished. The public link is off.')}>
-                                Unpublish
-                              </button>
-                            </>
-                          ) : (
-                            <button className='shop-action' type='button' disabled={busy} onClick={() => void run(() => publishOwned(shop), 'Published.')}>
-                              Publish
-                            </button>
-                          )}
-                          <button
-                            className='shop-action'
-                            type='button'
-                            disabled={busy}
-                            onClick={() => {
-                              const published = shop.published ? ' The public link will stop working.' : '';
-                              if (!window.confirm(`Delete “${shop.name}”?${published}`)) return;
-                              void run(() => deleteOwned(shop.id), 'Deleted.');
-                            }}
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      </td>
-                      <td className='max-w-[16rem] px-2 py-1'>
-                        <a className='underline' href={`/shops/view/${encodeURIComponent(shop.id)}`} target='_blank' rel='noreferrer'>
-                          Preview
-                        </a>
-                        {shop.published && shop.public_token ? (
-                          <>
-                            {' · '}
-                            <a
-                              className='underline'
-                              href={shopPublicUrl(shop.public_token)}
-                              target='_blank'
-                              rel='noreferrer'
-                              title={shopPublicUrl(shop.public_token)}
-                            >
-                              <span className='inline-block max-w-[12rem] truncate align-bottom'>
-                                {shopPublicUrl(shop.public_token)}
-                              </span>
-                            </a>
-                          </>
-                        ) : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            {library}
           </div>
         </section>
       </main>
     </div>
+  );
+}
+
+function ShopsTable({
+  shops,
+  folders,
+  busy,
+  useGroupings,
+  run,
+}: {
+  shops: ShopNode[];
+  folders: ShopNode[];
+  busy: boolean;
+  useGroupings: boolean;
+  run: (work: () => Promise<unknown>, done: string) => Promise<void>;
+}) {
+  const sortedShops = useMemo(
+    () => [...shops].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })),
+    [shops],
+  );
+  const shopGroups = useMemo(() => {
+    const byFolder = (parentId: string) =>
+      sortedShops.filter((shop) => (shop.parent_id ?? '') === parentId);
+    const rootShops = byFolder('');
+    return [
+      ...(rootShops.length > 0 ? [{ id: '', name: 'Root', shops: rootShops }] : []),
+      ...[...folders]
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+        .map((folder) => ({ id: folder.id, name: folder.name, shops: byFolder(folder.id) }))
+        .filter((group) => group.shops.length > 0),
+    ];
+  }, [sortedShops, folders]);
+
+  const tableHead = (
+    <thead className='text-muted-foreground'>
+      <tr>
+        <th className='px-2 py-1.5 font-medium'>Name</th>
+        <th className='px-2 py-1.5 font-medium'>Folder</th>
+        <th className='px-2 py-1.5 font-medium'>Status</th>
+        <th className='px-2 py-1.5 font-medium'>Style</th>
+        <th className='px-2 py-1.5 font-medium'>Actions</th>
+        <th className='px-2 py-1.5 font-medium'>External link</th>
+      </tr>
+    </thead>
+  );
+
+  const rowProps = { folders, busy, run };
+
+  if (shops.length === 0) {
+    return (
+      <div className='overflow-x-auto p-4'>
+        <p className='text-sm text-muted-foreground'>No saved shops yet.</p>
+      </div>
+    );
+  }
+
+  if (!useGroupings) {
+    return (
+      <div className='overflow-x-auto'>
+        <table className='w-full text-left text-xs leading-tight'>
+          {tableHead}
+          <tbody>
+            {sortedShops.map((shop) => (
+              <ShopTableRow key={shop.id} shop={shop} {...rowProps} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      {shopGroups.map((group) => (
+        <details className='group border-t border-white/10 open:bg-white/[0.02]' key={group.id || 'root'} open>
+          <summary className='cursor-pointer list-none px-4 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground marker:content-none [&::-webkit-details-marker]:hidden'>
+            <span className='mr-2 inline-block w-3 transition-transform group-open:rotate-90' aria-hidden>▸</span>
+            {group.name}
+            <span className='ml-2 normal-case tracking-normal'>{group.shops.length}</span>
+          </summary>
+          <div className='overflow-x-auto'>
+            <table className='w-full text-left text-xs leading-tight'>
+              {tableHead}
+              <tbody>
+                {group.shops.map((shop) => (
+                  <ShopTableRow key={shop.id} shop={shop} {...rowProps} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      ))}
+    </div>
+  );
+}
+
+function ShopTableRow({
+  shop,
+  folders,
+  busy,
+  run,
+}: {
+  shop: ShopNode;
+  folders: ShopNode[];
+  busy: boolean;
+  run: (work: () => Promise<unknown>, done: string) => Promise<void>;
+}) {
+  return (
+    <tr className='border-t border-white/10'>
+      <td className='max-w-[14rem] px-2 py-1'>
+        <a
+          className='cursor-grab underline active:cursor-grabbing'
+          href={`/shops?id=${encodeURIComponent(shop.id)}`}
+          draggable
+          onDragStart={(event) => {
+            event.dataTransfer.setData('application/x-wgui-shop', shop.id);
+            event.dataTransfer.effectAllowed = 'move';
+          }}
+        >
+          {shop.name}
+        </a>
+      </td>
+      <td className='px-2 py-1'>
+        <select
+          className='max-w-[9rem] rounded bg-card px-1.5 py-0.5 text-xs text-foreground ring-1 ring-white/15'
+          value={shop.parent_id ?? ''}
+          disabled={busy}
+          onChange={(event) => {
+            const parentId = event.target.value || null;
+            void run(() => moveNode(shop, parentId), 'Folder updated.');
+          }}
+        >
+          <option value=''>Root</option>
+          {folders.map((folder) => (
+            <option key={folder.id} value={folder.id}>{folder.name}</option>
+          ))}
+        </select>
+      </td>
+      <td className='whitespace-nowrap px-2 py-1'>{shop.published ? 'Published' : 'Draft'}</td>
+      <td className='px-2 py-1'>
+        <ShopPageStyleToggle
+          size='sm'
+          disabled={busy || !shop.draft}
+          value={resolveShopPageStyle(shop.draft?.style)}
+          onChange={(style) => {
+            void run(() => patchOwnedDraft(shop, { style }), 'Style updated.');
+          }}
+        />
+      </td>
+      <td className='whitespace-nowrap px-2 py-1'>
+        <div className='flex items-center gap-0.5'>
+          {shop.published ? (
+            <>
+              <button className='shop-action' type='button' disabled={busy} onClick={() => void run(() => updateOwnedSnapshot(shop), 'Snapshot updated. The public link is unchanged.')}>
+                Update
+              </button>
+              <button className='shop-action' type='button' disabled={busy} onClick={() => void run(() => unpublishOwned(shop), 'Unpublished. The public link is off.')}>
+                Unpublish
+              </button>
+            </>
+          ) : (
+            <button className='shop-action' type='button' disabled={busy} onClick={() => void run(() => publishOwned(shop), 'Published.')}>
+              Publish
+            </button>
+          )}
+          <button
+            className='shop-action'
+            type='button'
+            disabled={busy}
+            onClick={() => {
+              const published = shop.published ? ' The public link will stop working.' : '';
+              if (!window.confirm(`Delete “${shop.name}”?${published}`)) return;
+              void run(() => deleteOwned(shop.id), 'Deleted.');
+            }}
+          >
+            Delete
+          </button>
+        </div>
+      </td>
+      <td className='max-w-[16rem] px-2 py-1'>
+        <a className='underline' href={`/shops/view/${encodeURIComponent(shop.id)}`} target='_blank' rel='noreferrer'>
+          Preview
+        </a>
+        {shop.published && shop.public_token ? (
+          <>
+            {' · '}
+            <a
+              className='underline'
+              href={shopPublicUrl(shop.public_token)}
+              target='_blank'
+              rel='noreferrer'
+              title={shopPublicUrl(shop.public_token)}
+            >
+              <span className='inline-block max-w-[12rem] truncate align-bottom'>
+                {shopPublicUrl(shop.public_token)}
+              </span>
+            </a>
+          </>
+        ) : null}
+      </td>
+    </tr>
   );
 }
 
@@ -317,11 +440,13 @@ function FolderTree({
   onDeleteShop,
   onDragTarget,
   onDropShop,
+  panel = false,
 }: {
   folders: ShopNode[];
   shops: ShopNode[];
   showRoot: boolean;
   busy: boolean;
+  panel?: boolean;
   dropTarget: string | null;
   renamingId: string | null;
   renameDraft: string;
@@ -360,9 +485,8 @@ function FolderTree({
     ...(showRoot ? [{ id: '', name: 'Root', node: null as ShopNode | null }] : []),
     ...folders.map((folder) => ({ id: folder.id, name: folder.name, node: folder })),
   ];
-  return (
-    <div className='w-full rounded-xl bg-white/5 p-3 ring-1 ring-white/20'>
-      <p className='px-2 pb-2 text-xs uppercase tracking-wide text-muted-foreground'>Folders</p>
+  const inner = (
+    <>
       <ul className='grid gap-1'>
         {branches.map((branch) => {
           const children = shops.filter((shop) => (shop.parent_id ?? '') === branch.id);
@@ -527,6 +651,15 @@ function FolderTree({
         </div>,
         document.body,
       )}
+    </>
+  );
+
+  if (panel) return inner;
+
+  return (
+    <div className='w-full rounded-xl bg-white/5 p-3 ring-1 ring-white/20'>
+      <p className='px-2 pb-2 text-xs uppercase tracking-wide text-muted-foreground'>Folders</p>
+      {inner}
     </div>
   );
 }
