@@ -39,7 +39,6 @@ import {
   SkillsActionsPanel,
   SpellsPanel,
   statsFor,
-  InnerTab,
   type InventoryItemActions,
   type Phase1SpellActions,
   type PopulatedCombatant,
@@ -734,6 +733,9 @@ function CharacterNotesPanel({ notes, canEdit, onChange }: { notes: Character['n
   const [renameIndex, setRenameIndex] = useState<number | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [deleteIndex, setDeleteIndex] = useState<number | null>(null);
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [dragOver, setDragOver] = useState<number | null>(null);
+  const dragFromRef = useRef<number | null>(null);
   const safeIndex = Math.min(pageIndex, Math.max(pages.length - 1, 0));
   const active = pages[safeIndex];
   const saved = active ? noteContentsToMarkdown(active.contents) : '';
@@ -800,6 +802,18 @@ function CharacterNotesPanel({ notes, canEdit, onChange }: { notes: Character['n
     setPageIndex(Math.max(0, index - 1));
   }
 
+  function reorderPages(fromVisible: number, toVisible: number) {
+    if (fromVisible === toVisible) return;
+    const all = [...(notes?.pages ?? [])];
+    const fromReal = realIndexFor(fromVisible);
+    const toReal = realIndexFor(toVisible);
+    if (fromReal < 0 || toReal < 0) return;
+    const [moved] = all.splice(fromReal, 1);
+    all.splice(toReal, 0, moved);
+    patchPages(all);
+    setPageIndex(toVisible);
+  }
+
   if (!pages.length && !canEdit) return <EmptyState>No notes yet.</EmptyState>;
 
   const editor = canEdit ? (
@@ -816,20 +830,52 @@ function CharacterNotesPanel({ notes, canEdit, onChange }: { notes: Character['n
     <div className={`flex min-h-0 flex-1 flex-col gap-3 ${fullscreen ? 'h-full' : 'h-[calc(100dvh-16rem)]'}`}>
       <div className='flex items-center gap-2'>
         <div className='flex min-w-0 flex-1 overflow-x-auto border-b border-p1-border'>
-          {pages.map((page, index) => (
-            <InnerTab
-              key={`${page.name}-${index}`}
-              active={safeIndex === index}
-              onClick={() => setPageIndex(index)}
-              onContextMenu={canEdit ? (event) => {
-                event.preventDefault();
-                setPageIndex(index);
-                setMenu({ x: event.clientX, y: event.clientY, index });
-              } : undefined}
-            >
-              {page.name || `Page ${index + 1}`}
-            </InnerTab>
-          ))}
+          {pages.map((page, index) => {
+            const label = page.name || `Page ${index + 1}`;
+            const activeTab = safeIndex === index;
+            return (
+              <button
+                key={`${page.name}-${index}`}
+                type='button'
+                draggable={canEdit}
+                title={canEdit ? 'Drag to reorder' : undefined}
+                className={`shrink-0 border-b-2 px-2 py-2 text-xs ${canEdit ? 'cursor-grab active:cursor-grabbing' : ''} ${activeTab ? 'border-p1-accent bg-p1-hover text-p1-text' : 'border-transparent text-p1-muted hover:text-p1-text'} ${dragOver === index && dragFrom !== index ? 'bg-p1-accent/15' : ''}`}
+                onClick={() => setPageIndex(index)}
+                onContextMenu={canEdit ? (event) => {
+                  event.preventDefault();
+                  setPageIndex(index);
+                  setMenu({ x: event.clientX, y: event.clientY, index });
+                } : undefined}
+                onDragStart={canEdit ? (event) => {
+                  event.dataTransfer.setData('text/plain', String(index));
+                  event.dataTransfer.effectAllowed = 'move';
+                  dragFromRef.current = index;
+                  setDragFrom(index);
+                } : undefined}
+                onDragEnd={canEdit ? () => {
+                  dragFromRef.current = null;
+                  setDragFrom(null);
+                  setDragOver(null);
+                } : undefined}
+                onDragOver={canEdit ? (event) => {
+                  if (dragFromRef.current == null) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = 'move';
+                  setDragOver(index);
+                } : undefined}
+                onDrop={canEdit ? (event) => {
+                  event.preventDefault();
+                  const from = dragFromRef.current;
+                  dragFromRef.current = null;
+                  setDragFrom(null);
+                  setDragOver(null);
+                  if (from != null) reorderPages(from, index);
+                } : undefined}
+              >
+                {label}
+              </button>
+            );
+          })}
           {canEdit && (
             <button type='button' className='shrink-0 px-2 py-2 text-xs text-p1-muted hover:text-p1-text' onClick={addPage}>
               New page
