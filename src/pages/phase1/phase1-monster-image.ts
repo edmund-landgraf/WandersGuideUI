@@ -14,6 +14,7 @@ const ART_PASSWORD_MAX_AGE = 60 * 60 * 24 * 180;
 type MonsterRow = {
   MonsterId?: number;
   Name?: string;
+  Level?: number | null;
   ImageUrl?: string | null;
 };
 
@@ -40,13 +41,37 @@ async function searchCreatures(path: '/api/monsters' | '/api/npcs', name: string
   return payload.rows ?? [];
 }
 
-export function pickMonsterRow(rows: MonsterRow[], name: string) {
+function exactMonsterRows(rows: MonsterRow[], name: string) {
   const needle = normalizeName(name);
-  const exact = rows.filter((row) => normalizeName(row.Name ?? '') === needle);
-  const ids = new Set(exact.map((row) => row.MonsterId).filter((id) => Number.isSafeInteger(id) && id !== 0));
-  if (ids.size !== 1) return null;
-  return exact.find((row) => row.MonsterId === [...ids][0] && row.ImageUrl)
-    ?? exact.find((row) => row.MonsterId === [...ids][0]) ?? null;
+  const byId = new Map<number, MonsterRow>();
+  for (const row of rows) {
+    if (normalizeName(row.Name ?? '') !== needle) continue;
+    const id = row.MonsterId;
+    if (!Number.isSafeInteger(id) || id === 0) continue;
+    const current = byId.get(id);
+    if (!current || (row.ImageUrl && !current.ImageUrl)) byId.set(id, row);
+  }
+  return [...byId.values()];
+}
+
+/** Canon reprints of one creature (Bestiary and Monster Core) share a name and level.
+ * A custom monster, or two different levels, stays unresolved. */
+export function monsterArtIds(rows: MonsterRow[], name: string): number[] {
+  const unique = exactMonsterRows(rows, name);
+  if (unique.length <= 1) return unique.map((row) => row.MonsterId as number);
+  const levels = unique.map((row) => row.Level);
+  const samePrintedCreature = levels.every((level) => typeof level === 'number')
+    && new Set(levels).size === 1
+    && unique.every((row) => (row.MonsterId as number) > 0);
+  if (!samePrintedCreature) return [];
+  return unique.map((row) => row.MonsterId as number).sort((a, b) => a - b);
+}
+
+export function pickMonsterRow(rows: MonsterRow[], name: string) {
+  const id = monsterArtIds(rows, name)[0];
+  if (id == null) return null;
+  const exact = exactMonsterRows(rows, name).filter((row) => row.MonsterId === id);
+  return exact.find((row) => row.ImageUrl) ?? exact[0] ?? null;
 }
 
 export function monsterArtPath(monsterId: number, size: 'thumb' | 'full' = 'full') {
@@ -278,29 +303,30 @@ export async function lookupMonsterArt(name: string, fallbackUrl?: string, size:
   let monsterId = explicitId;
   const cacheKey = explicitId != null ? `id:${explicitId}` : lookupName;
   try {
-    if (monsterId == null && lookupName) {
-      // Verify uniqueness across both catalogs, not only the first matching catalog.
+    let ids: number[] = [];
+    if (explicitId != null) ids = [explicitId];
+    else if (lookupName) {
+      // Search both catalogs. A second book is a reprint; a different level or a custom monster is not.
       const [monsters, npcs] = await Promise.all([
         searchCreatures('/api/monsters', lookupName),
         searchCreatures('/api/npcs', lookupName),
       ]);
-      const pick = pickMonsterRow([...monsters, ...npcs], lookupName);
-      monsterId = pick?.MonsterId ?? null;
-      // Do not guess from partial or ambiguous names, including stale name-only cache entries.
-      if (monsterId == null) return null;
+      ids = monsterArtIds([...monsters, ...npcs], lookupName);
+      if (ids.length === 0) return null;
     }
-    if (monsterId != null) {
+    if (ids.length > 0) {
       const unlocked = await unlockMonsterArt(password);
       if (!unlocked) {
         clearArtPassword();
         return null;
       }
-      const verifiedId = monsterId;
-      const variant = await loadMonsterArtVariant(size, async (candidate) => {
-        const src = await fetchArtObjectUrl(hostedMonsterImage(verifiedId, candidate), password);
-        return src && src !== rejectedSrc && await portraitLoads(src) ? src : null;
-      });
-      if (variant) {
+      for (const id of ids) {
+        monsterId = id;
+        const variant = await loadMonsterArtVariant(size, async (candidate) => {
+          const src = await fetchArtObjectUrl(hostedMonsterImage(id, candidate), password);
+          return src && src !== rejectedSrc && await portraitLoads(src) ? src : null;
+        });
+        if (!variant) continue;
         const { src } = variant;
         writeCachedArt(cacheKey, variant.size, { monsterId, src });
         const fullCached = readCachedArt(cacheKey, 'full');

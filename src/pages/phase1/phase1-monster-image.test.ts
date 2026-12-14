@@ -26,7 +26,15 @@ describe('verified creature portrait recovery', () => {
   it('never chooses a partial name or a same-name different identity', () => {
     expect(pickMonsterRow([{ MonsterId: 42, Name: 'Greater Wolf' }], 'Wolf')).toBeNull();
     expect(pickMonsterRow([{ MonsterId: 42, Name: 'Wolf' }, { MonsterId: -42, Name: 'Wolf' }], 'Wolf')).toBeNull();
+    expect(pickMonsterRow([{ MonsterId: 42, Name: 'Wolf', Level: 1 }, { MonsterId: -42, Name: 'Wolf', Level: 1 }], 'Wolf')).toBeNull();
+    expect(pickMonsterRow([{ MonsterId: 1, Name: 'Wolf', Level: 1 }, { MonsterId: 2, Name: 'Wolf', Level: 3 }], 'Wolf')).toBeNull();
     expect(pickMonsterRow([{ MonsterId: 42, Name: 'Wolf' }, { MonsterId: 42, Name: 'Wolf', ImageUrl: '/wolf' }], 'Wolf')?.ImageUrl).toBe('/wolf');
+  });
+  it('uses the earlier canon printing when the same creature is in two books', () => {
+    expect(pickMonsterRow([
+      { MonsterId: 1293, Name: 'Ember Fox', Level: 2 },
+      { MonsterId: 1292, Name: 'Ember Fox', Level: 2 },
+    ], 'Ember Fox (1)')?.MonsterId).toBe(1292);
   });
   it('uses a valid requested variant without fetching a second image', async () => {
     const calls: string[] = [];
