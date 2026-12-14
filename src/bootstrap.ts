@@ -59,6 +59,8 @@ const isAuthCallback = ['code', 'access_token', 'error', 'error_description', 't
 );
 const bootEntry = location.pathname.startsWith('/updates')
   ? 'updates'
+  : location.pathname.startsWith('/ai-agents/tools')
+    ? 'mcp-tools'
   : location.pathname.startsWith('/owlbear/auth')
     ? 'owlbear-auth'
     : location.pathname.startsWith('/shops')
@@ -81,6 +83,8 @@ console.info('[wgui] boot', {
 });
 const application = bootEntry === 'updates'
   ? import('./pages/launcher/updates.tsx')
+  : bootEntry === 'mcp-tools'
+  ? import('./pages/launcher/mcp-tools.tsx')
   : bootEntry === 'owlbear-auth'
   ? import('./pages/OwlbearAuthPage.tsx')
     : bootEntry === 'shops'

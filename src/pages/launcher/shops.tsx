@@ -1211,8 +1211,8 @@ function ShopsPage() {
                     const ids = groupBooks.map((book) => book.id);
                     const allOn = ids.every((id) => enabledBooks.includes(id));
                     return (
-                      <fieldset className='grid gap-2' key={group.key}>
-                        <legend className='flex items-center gap-3 text-sm text-foreground'>
+                      <div className='grid gap-2' key={group.key}>
+                        <div className='flex items-center gap-3 text-sm text-foreground'>
                           {group.label}
                           <button
                             className='text-xs text-muted-foreground underline'
@@ -1227,24 +1227,26 @@ function ShopsPage() {
                           >
                             {allOn ? 'Clear' : 'All'}
                           </button>
-                        </legend>
-                        {groupBooks.map((book) => (
-                          <label className='flex items-center gap-2 text-sm text-muted-foreground' key={book.id}>
-                            <input
-                              type='checkbox'
-                              checked={enabledBooks.includes(book.id)}
-                              onChange={(event) => {
-                                setEnabledBooks((current) => (
-                                  event.target.checked
-                                    ? [...current, book.id]
-                                    : current.filter((id) => id !== book.id)
-                                ));
-                              }}
-                            />
-                            {book.name}
-                          </label>
-                        ))}
-                      </fieldset>
+                        </div>
+                        <div className='grid min-w-0 gap-x-6 gap-y-1 sm:grid-cols-2 lg:grid-cols-3'>
+                          {groupBooks.map((book) => (
+                            <label className='flex items-center gap-2 text-sm text-muted-foreground' key={book.id}>
+                              <input
+                                type='checkbox'
+                                checked={enabledBooks.includes(book.id)}
+                                onChange={(event) => {
+                                  setEnabledBooks((current) => (
+                                    event.target.checked
+                                      ? [...current, book.id]
+                                      : current.filter((id) => id !== book.id)
+                                  ));
+                                }}
+                              />
+                              {book.name}
+                            </label>
+                          ))}
+                        </div>
+                      </div>
                     );
                   })}
                 </div>

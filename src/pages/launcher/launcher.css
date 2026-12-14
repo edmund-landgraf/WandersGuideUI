@@ -86,3 +86,134 @@ body {
   pointer-events: none;
   z-index: 1;
 }
+
+.launcher-nav-dropdown {
+  position: relative;
+  align-self: center;
+}
+
+.launcher-nav-dropdown > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.launcher-nav-dropdown > summary::-webkit-details-marker {
+  display: none;
+}
+
+.launcher-nav-dropdown > summary::after {
+  content: '▾';
+  margin-left: 0.35rem;
+  font-size: 0.75em;
+}
+
+.launcher-nav-dropdown[open] > summary {
+  color: var(--foreground);
+}
+
+.launcher-nav-submenu {
+  position: absolute;
+  top: calc(100% + 0.65rem);
+  right: 0;
+  z-index: 60;
+  min-width: 10rem;
+  padding: 0.35rem;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 0.5rem;
+  background: oklch(0.205 0 0);
+  box-shadow: 0 0.75rem 1.5rem rgba(0, 0, 0, 0.35);
+}
+
+.launcher-nav-submenu a {
+  display: block;
+  border-radius: 0.3rem;
+  padding: 0.55rem 0.75rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.launcher-nav-submenu a:hover,
+.launcher-nav-submenu a:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--foreground);
+}
+
+.mcp-directory-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.mcp-directory-tab {
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.05);
+  padding: 0.65rem 0.85rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.mcp-directory-tab[aria-selected='true'],
+.mcp-directory-tab:hover,
+.mcp-directory-tab:focus-visible {
+  border-color: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--foreground);
+}
+
+.mcp-directory-panel {
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 0.75rem;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.mcp-directory-panel-header {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  padding: 0.85rem 1rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.mcp-directory-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.8125rem;
+}
+
+.mcp-directory-table th,
+.mcp-directory-table td {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 0.8rem 1rem;
+  vertical-align: top;
+}
+
+.mcp-directory-table th {
+  color: var(--foreground);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.mcp-directory-table td {
+  color: var(--muted-foreground);
+  line-height: 1.5;
+}
+
+.mcp-directory-table td:first-child,
+.mcp-directory-table td:nth-child(2) {
+  color: var(--foreground);
+}
+
+.mcp-directory-table code {
+  color: var(--foreground);
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}

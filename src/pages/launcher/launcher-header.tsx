@@ -8,6 +8,12 @@ export function LauncherHeader() {
           Wanderer's Guide
         </a>
         <div className='flex items-center gap-5'>
+          <details className='launcher-nav-dropdown'>
+            <summary className='text-sm text-muted-foreground transition hover:text-foreground'>AI Agents</summary>
+            <div className='launcher-nav-submenu'>
+              <a href='/ai-agents/tools'>MCP Server</a>
+            </div>
+          </details>
           <a className='text-sm text-muted-foreground transition hover:text-foreground' href='/shops'>
             Shops
           </a>
