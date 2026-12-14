@@ -47,7 +47,7 @@ function exactMonsterRows(rows: MonsterRow[], name: string) {
   for (const row of rows) {
     if (normalizeName(row.Name ?? '') !== needle) continue;
     const id = row.MonsterId;
-    if (!Number.isSafeInteger(id) || id === 0) continue;
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id === 0) continue;
     const current = byId.get(id);
     if (!current || (row.ImageUrl && !current.ImageUrl)) byId.set(id, row);
   }
