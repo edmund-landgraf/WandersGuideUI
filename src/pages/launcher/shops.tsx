@@ -1,4 +1,5 @@
 import '../phase1/phase1.css';
+import './shops-ui.css';
 import { ENABLED_OAUTH_PROVIDERS, signInWithOAuthProvider } from '@auth/campaign-auth';
 import { fetchContentAll, fetchContentById, fetchContentSources } from '@content/content-store';
 import { StrictMode, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -38,7 +39,18 @@ import { collectShopCards, loadShopFoundryLookup, shopExportHtml, shopFoundryMan
 import { formatShopPushResult, pushShopManifestToFoundry, shopManifestSkipped, shopPushResultFailed } from './shops-foundry-push';
 import { ShopsLibrary } from './shops-library';
 import { readGroupingsPreference, ShopDocument, ShopFolderDirectory, ShopProse, ShopsPublic, writeGroupingsPreference } from './shops-public';
-import { DEFAULT_SHOP_PAGE_STYLE, resolveShopPageStyle, ShopPageStyleToggle } from './shops-style';
+import {
+  DEFAULT_SHOP_PAGE_STYLE,
+  applyShopUiChrome,
+  readShopUiChrome,
+  resolveShopPageStyle,
+  ShopPageStyleToggle,
+  ShopUiChromeToggle,
+  ShopWguHeader,
+  ShopWguShell,
+  writeShopUiChrome,
+  type ShopUiChrome,
+} from './shops-style';
 import { SHOP_CONTENT_KIND, shopDraft, shopPublicUrl, shopTrace, shopTraceStart, stockCatalogId, stockSource, type ShopDraft, type ShopPageStyle } from './shops-syndicate';
 import { insertNode, listOwned, readPublicTokenById, updateOwned } from '../../syndication/store';
 
@@ -946,32 +958,39 @@ function ShopsPage() {
                     </label>
                   </fieldset>
                 </div>
-                <div className='flex flex-wrap items-center justify-between gap-2'>
-                  <p className='text-sm text-muted-foreground'>Item groups. Leave them all on to use the preset. Turn some off to stock only those groups.</p>
-                  <div className='flex gap-2'>
-                    <button className='shop-action text-xs' type='button' onClick={() => setShelves([...SHOP_SHELVES])}>All</button>
-                    <button className='shop-action text-xs' type='button' onClick={() => setShelves([])}>None</button>
+                <details className='group grid gap-3'>
+                  <summary className='flex cursor-pointer list-none items-center justify-between gap-2 text-sm text-muted-foreground marker:content-none [&::-webkit-details-marker]:hidden'>
+                    <span>
+                      <span className='mr-2 inline-block w-3 transition-transform group-open:rotate-90' aria-hidden>▸</span>
+                      Item groups
+                      <span className='ml-2 normal-case tracking-normal'>{shelves.length}/{SHOP_SHELVES.length}</span>
+                    </span>
+                    <span className='flex gap-2'>
+                      <button className='shop-action text-xs' type='button' onClick={(event) => { event.preventDefault(); setShelves([...SHOP_SHELVES]); }}>All</button>
+                      <button className='shop-action text-xs' type='button' onClick={(event) => { event.preventDefault(); setShelves([]); }}>None</button>
+                    </span>
+                  </summary>
+                  <p className='text-sm text-muted-foreground'>Leave them all on to use the preset. Turn some off to stock only those groups.</p>
+                  <div className='grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4'>
+                    {SHOP_SHELVES.map((shelf) => (
+                      <label key={shelf} className='flex cursor-pointer items-center gap-2 rounded-lg bg-card px-3 py-2 text-sm text-foreground ring-1 ring-white/15'>
+                        <input
+                          type='checkbox'
+                          checked={shelves.includes(shelf)}
+                          onChange={(event) => {
+                            setShelves((current) => (
+                              event.target.checked ? [...current, shelf] : current.filter((row) => row !== shelf)
+                            ));
+                          }}
+                        />
+                        {shelf}
+                      </label>
+                    ))}
                   </div>
-                </div>
-                <div className='grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4'>
-                  {SHOP_SHELVES.map((shelf) => (
-                    <label key={shelf} className='flex cursor-pointer items-center gap-2 rounded-lg bg-card px-3 py-2 text-sm text-foreground ring-1 ring-white/15'>
-                      <input
-                        type='checkbox'
-                        checked={shelves.includes(shelf)}
-                        onChange={(event) => {
-                          setShelves((current) => (
-                            event.target.checked ? [...current, shelf] : current.filter((row) => row !== shelf)
-                          ));
-                        }}
-                      />
-                      {shelf}
-                    </label>
-                  ))}
-                </div>
+                </details>
               </div>
               <button
-                className='rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50'
+                className='rounded-lg bg-card px-4 py-2 text-sm text-foreground ring-1 ring-white/15 disabled:opacity-50'
                 type='submit'
                 disabled={loading || needsSignIn || Boolean(error)}
               >
@@ -1046,8 +1065,8 @@ function ShopsPage() {
                       </button>
                     </span>
                     <textarea
-                      className='max-h-64 min-h-24 w-full min-w-0 resize-y rounded-lg bg-card px-3 py-2 text-foreground ring-1 ring-white/15'
-                      rows={4}
+                      className='max-h-64 min-h-[2.5rem] w-full min-w-0 resize-y rounded-lg bg-card px-3 py-2 leading-6 text-foreground ring-1 ring-white/15'
+                      rows={1}
                       value={shopDescription}
                       onChange={(event) => setShopDescription(event.target.value)}
                     />
@@ -1445,14 +1464,27 @@ function shopsMainTabFromPath() {
   return path === '/shops/library' ? 'saved' : 'generate';
 }
 
+const GENERATE_HELP =
+  'Pick a counter, a settlement, and a level range. A bell curve puts most items near the middle of that range. An even spread gives every level the same chance. Rarity follows a weighted mix (mostly common, some uncommon, a little rare) unless you check specific rarities. Each line has a quantity, and any shop can roll a formula. Generate again to reshuffle and lean away from the last counter.';
+
+const SAVED_HELP =
+  'Publish a shop to share a snapshot. Update replaces that snapshot and keeps the same link. Publish a folder to share its /shops/folder/ page; unpublish turns that page off. Shops inside are published separately.';
+
 function ShopsWorkspace() {
   const [tab, setTab] = useState<ShopsMainTab>(shopsMainTabFromPath);
+  const [uiChrome, setUiChrome] = useState<ShopUiChrome>(readShopUiChrome);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   useEffect(() => {
     const onPop = () => setTab(shopsMainTabFromPath());
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
+
+  useEffect(() => {
+    applyShopUiChrome(uiChrome);
+    return () => applyShopUiChrome('default');
+  }, [uiChrome]);
 
   const goTab = (next: ShopsMainTab) => {
     if (next === tab) return;
@@ -1466,38 +1498,89 @@ function ShopsWorkspace() {
   const tabClass = (active: boolean) =>
     `cursor-pointer rounded-t-lg px-4 py-2 text-sm ${active ? 'bg-white/10 text-foreground' : 'text-muted-foreground'}`;
 
-  return (
-    <div className='dark min-h-screen bg-background font-sans text-foreground antialiased'>
-      <div className='bg-pattern' />
-      <main className='relative z-10 min-h-screen bg-radial from-gray-800 to-gray-900'>
-        <LauncherHeader />
+  const setChrome = (next: ShopUiChrome) => {
+    writeShopUiChrome(next);
+    setUiChrome(next);
+  };
+  const uiToggle = (
+    <label className='grid gap-1 text-[11px] uppercase tracking-wide text-muted-foreground'>
+      UI
+      <ShopUiChromeToggle value={uiChrome} onChange={setChrome} surface={uiChrome === 'wgu' ? 'wgu' : 'modern'} />
+    </label>
+  );
+
+  const workspace = (
         <section className='px-8 pt-10 pb-16'>
           <div className='mx-auto grid max-w-6xl gap-6'>
             <div>
-              <h1 className='font-heading text-4xl text-foreground'>Shops</h1>
-              <div className='mt-4 flex gap-1 border-b border-white/10' role='tablist' aria-label='Shops'>
+              <div className='flex flex-wrap items-end justify-between gap-4'>
+                <h1 className='font-heading text-4xl text-foreground'>Shops</h1>
+                {uiToggle}
+              </div>
+              <div className='mt-4 flex items-end gap-1 border-b border-white/10' role='tablist' aria-label='Shops'>
                 <button className={tabClass(tab === 'generate')} type='button' role='tab' aria-selected={tab === 'generate'} onClick={() => goTab('generate')}>
                   Generate
                 </button>
                 <button className={tabClass(tab === 'saved')} type='button' role='tab' aria-selected={tab === 'saved'} onClick={() => goTab('saved')}>
                   Saved
                 </button>
+                <button
+                  className='mb-1 ml-auto rounded-lg px-3 py-1.5 text-sm text-muted-foreground ring-1 ring-white/15 hover:text-foreground'
+                  type='button'
+                  onClick={() => setHelpOpen(true)}
+                >
+                  Help
+                </button>
               </div>
             </div>
-            {tab === 'generate' ? (
-              <>
-                <p className='max-w-xl text-sm leading-6 text-muted-foreground'>
-                  Pick a counter, a settlement, and a level range. A bell curve puts most items near the middle of that range. An even spread gives every level the same chance. Rarity follows a weighted mix (mostly common, some uncommon,
-                  a little rare) unless you check specific rarities. Each line has a quantity, and any shop can roll a
-                  formula. Generate again to reshuffle and lean away from the last counter.
-                </p>
-                <ShopsPage />
-              </>
-            ) : (
-              <ShopsLibrary embedded />
+            {tab === 'generate' ? <ShopsPage /> : <ShopsLibrary embedded />}
+            {helpOpen && createPortal(
+              <div
+                className='fixed inset-0 z-50 grid place-items-center bg-black/50 p-4'
+                data-shop-ui={uiChrome}
+                role='presentation'
+                onClick={() => setHelpOpen(false)}
+              >
+                <div
+                  className='max-w-lg rounded-xl bg-card p-5 text-sm leading-6 text-foreground shadow-2xl ring-1 ring-white/20'
+                  role='dialog'
+                  aria-labelledby='shops-help-title'
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <div className='mb-3 flex items-start justify-between gap-3'>
+                    <h2 id='shops-help-title' className='font-heading text-lg'>
+                      {tab === 'generate' ? 'Generate' : 'Saved'}
+                    </h2>
+                    <button className='shop-action text-xs' type='button' onClick={() => setHelpOpen(false)}>
+                      Close
+                    </button>
+                  </div>
+                  <p className='text-muted-foreground'>{tab === 'generate' ? GENERATE_HELP : SAVED_HELP}</p>
+                </div>
+              </div>,
+              document.body,
             )}
           </div>
         </section>
+  );
+
+  if (uiChrome === 'wgu') {
+    return (
+      <ShopWguShell>
+        <div data-shop-ui='wgu'>
+          <ShopWguHeader />
+          <main>{workspace}</main>
+        </div>
+      </ShopWguShell>
+    );
+  }
+
+  return (
+    <div className='dark min-h-screen bg-background font-sans text-foreground antialiased' data-shop-ui='default'>
+      <div className='bg-pattern' />
+      <main className='relative z-10 min-h-screen bg-radial from-gray-800 to-gray-900'>
+        <LauncherHeader />
+        {workspace}
       </main>
     </div>
   );

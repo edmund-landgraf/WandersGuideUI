@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { readStoredPhase1CssTheme } from '../phase1/phase1-css-theme';
-import { readStoredPhase1Theme } from '../phase1/phase1-theme';
+import { applyPhase1CssTheme, readStoredPhase1CssTheme } from '../phase1/phase1-css-theme';
+import { applyPhase1Theme, readStoredPhase1Theme } from '../phase1/phase1-theme';
 import type { ShopPageStyle } from './shops-syndicate';
 
 export const DEFAULT_SHOP_PAGE_STYLE: ShopPageStyle = 'default';
@@ -107,30 +107,102 @@ export function ShopWguShell({ children }: { children: ReactNode }) {
   );
 }
 
-export function ShopWguHeader() {
-  const link = 'text-sm text-p1-muted transition hover:text-p1-text';
+export type ShopUiChrome = 'default' | 'wgu';
+
+export const SHOP_UI_CHROME_STORAGE_KEY = 'shops-ui-chrome';
+
+export function resolveShopUiChrome(value: string | null | undefined): ShopUiChrome {
+  return value === 'wgu' ? 'wgu' : 'default';
+}
+
+export function readShopUiChrome(): ShopUiChrome {
+  try {
+    return resolveShopUiChrome(localStorage.getItem(SHOP_UI_CHROME_STORAGE_KEY));
+  } catch {
+    return 'default';
+  }
+}
+
+export function writeShopUiChrome(chrome: ShopUiChrome) {
+  try {
+    localStorage.setItem(SHOP_UI_CHROME_STORAGE_KEY, chrome);
+  } catch {
+    /* private mode */
+  }
+}
+
+/** Phase 1 header colors live on :root. Apply them for Site UI; strip them for Default. */
+export function applyShopUiChrome(chrome: ShopUiChrome) {
+  if (typeof document === 'undefined') return;
+  if (chrome === 'wgu') {
+    applyPhase1Theme(readStoredPhase1Theme());
+    applyPhase1CssTheme(readStoredPhase1CssTheme());
+    return;
+  }
+  const root = document.documentElement;
+  delete root.dataset.theme;
+  delete root.dataset.cssTheme;
+  root.classList.remove('p1-css-waitly', 'p1-css-default');
+  root.style.removeProperty('color-scheme');
+  root.style.removeProperty('--p1-font-sans');
+  root.style.removeProperty('--p1-font-heading');
+  root.style.removeProperty('--p1-radius');
+}
+
+export function ShopUiChromeToggle({
+  value,
+  onChange,
+  surface = 'modern',
+}: {
+  value: ShopUiChrome;
+  onChange: (chrome: ShopUiChrome) => void;
+  surface?: 'modern' | 'wgu';
+}) {
   return (
-    <header className='border-b border-p1-border bg-p1-header px-5 py-3'>
-      <div className='mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3'>
-        <a href='/' className='font-semibold text-p1-text'>
+    <ShopPageStyleToggle
+      size='sm'
+      surface={surface}
+      aria-label='Shops workspace look'
+      options={[
+        { id: 'default', label: 'Default' },
+        { id: 'wgu', label: 'Site' },
+      ]}
+      value={value}
+      onChange={(style) => onChange(style === 'wgu' ? 'wgu' : 'default')}
+    />
+  );
+}
+
+export function ShopWguHeader({ trailing }: { trailing?: ReactNode }) {
+  const navClass = (active: boolean) =>
+    `text-sm ${active ? 'text-p1-text' : 'text-p1-muted hover:text-p1-text'}`;
+  return (
+    <header
+      className='flex w-full min-h-14 min-w-0 shrink-0 items-center gap-4 border-b border-p1-border px-5'
+      style={{ background: 'var(--p1-bg-header)', color: 'var(--p1-text)' }}
+    >
+      <div className='flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2'>
+        <a href='/' className='whitespace-nowrap font-semibold leading-tight'>
           Wanderer's Guide
         </a>
-        <nav className='flex flex-wrap items-center gap-4'>
-          <a className={link} href='/phase1'>
-            Campaigns
-          </a>
-          <a className={link} href='/phase1/characters'>
-            Characters
-          </a>
-          <a className={link} href='/phase1/homebrew'>
-            Homebrew
-          </a>
-          <a className={link} href='/phase1/encounters'>
-            Encounters
-          </a>
-          <span className='text-sm text-p1-text'>Shops</span>
-        </nav>
+        <span className='hidden h-4 w-px sm:block' style={{ background: 'var(--p1-border)' }} />
+        <a className={navClass(false)} href='/phase1'>
+          Campaigns
+        </a>
+        <a className={navClass(false)} href='/phase1/characters'>
+          Characters
+        </a>
+        <a className={navClass(false)} href='/phase1/homebrew'>
+          Homebrew
+        </a>
+        <a className={navClass(false)} href='/phase1/encounters'>
+          Encounters
+        </a>
+        <a className={navClass(true)} href='/shops'>
+          Shops
+        </a>
       </div>
+      {trailing}
     </header>
   );
 }
@@ -141,6 +213,7 @@ type ShopPageStyleToggleProps = {
   disabled?: boolean;
   size?: 'md' | 'sm';
   surface?: 'modern' | 'wgu';
+  options?: ReadonlyArray<{ id: ShopPageStyle; label: string }>;
   'aria-label'?: string;
 };
 
@@ -150,6 +223,7 @@ export function ShopPageStyleToggle({
   disabled = false,
   size = 'md',
   surface = 'modern',
+  options = SHOP_PAGE_STYLE_OPTIONS,
   'aria-label': ariaLabel = 'Shop page style',
 }: ShopPageStyleToggleProps) {
   const pad = size === 'sm' ? 'px-2 py-0.5 text-[10px]' : 'px-3 py-1.5 text-sm';
@@ -169,7 +243,7 @@ export function ShopPageStyleToggle({
       role='group'
       aria-label={ariaLabel}
     >
-      {SHOP_PAGE_STYLE_OPTIONS.map((option) => {
+      {options.map((option) => {
         const on = value === option.id;
         return (
           <button

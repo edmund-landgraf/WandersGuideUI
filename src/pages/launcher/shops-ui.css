@@ -1,0 +1,42 @@
+/* Viewer chrome for the shops workspace. Independent of a shop's published style. */
+[data-shop-ui='wgu'] {
+  --launcher-font-sans: var(--p1-font-sans);
+  --launcher-font-heading: var(--p1-font-heading);
+  --font-sans: var(--p1-font-sans);
+  --font-heading: var(--p1-font-heading);
+  background: var(--p1-bg-page);
+  color: var(--p1-text);
+  font-family: var(--p1-font-sans);
+}
+[data-shop-ui='wgu'] .bg-pattern {
+  display: none;
+}
+[data-shop-ui='wgu'] .bg-radial,
+[data-shop-ui='wgu'] .bg-background {
+  background: var(--p1-bg-page) !important;
+}
+[data-shop-ui='wgu'] .text-foreground {
+  color: var(--p1-text);
+}
+[data-shop-ui='wgu'] .text-muted-foreground {
+  color: var(--p1-text-muted);
+}
+[data-shop-ui='wgu'] .bg-card,
+[data-shop-ui='wgu'] .bg-white\/5,
+[data-shop-ui='wgu'] .bg-white\/10 {
+  background-color: var(--p1-bg-surface);
+}
+[data-shop-ui='wgu'] .border-white\/10,
+[data-shop-ui='wgu'] .border-border {
+  border-color: var(--p1-border);
+}
+[data-shop-ui='wgu'] .ring-white\/15,
+[data-shop-ui='wgu'] .ring-white\/20,
+[data-shop-ui='wgu'] .ring-white\/25 {
+  --tw-ring-color: var(--p1-border);
+}
+[data-shop-ui='wgu'] h1,
+[data-shop-ui='wgu'] h2,
+[data-shop-ui='wgu'] .font-heading {
+  font-family: var(--p1-font-heading);
+}

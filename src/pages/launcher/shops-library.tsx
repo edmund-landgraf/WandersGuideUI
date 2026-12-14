@@ -130,11 +130,6 @@ export function ShopsLibrary({ embedded = false }: { embedded?: boolean }) {
                 </p>
               </div>
             )}
-            {embedded && (
-              <p className='max-w-xl text-sm leading-6 text-muted-foreground'>
-                Publish a shop to share a snapshot. Update replaces that snapshot and keeps the same link. Publish a folder to share its /shops/folder/ page; unpublish turns that page off. Shops inside are published separately.
-              </p>
-            )}
             {error && <p className='text-sm text-red-300'>{error}</p>}
             {note && <p className='text-sm text-muted-foreground'>{note}</p>}
             <div className='overflow-hidden rounded-xl bg-white/5 ring-1 ring-white/20'>

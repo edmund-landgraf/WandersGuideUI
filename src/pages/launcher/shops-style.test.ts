@@ -3,6 +3,7 @@ import {
   DEFAULT_SHOP_PAGE_STYLE,
   folderShopSheetVariant,
   resolveShopPageStyle,
+  resolveShopUiChrome,
   shopPageStyleHomebrew,
   shopSheetVariant,
 } from './shops-style';
@@ -20,6 +21,12 @@ describe('shops-style', () => {
     expect(resolveShopPageStyle('wgu')).toBe('wgu');
     expect(shopSheetVariant('homebrew-v3')).toBe('homebrew');
     expect(shopSheetVariant('wgu')).toBe('wgu');
+  });
+
+  it('treats workspace UI chrome as a viewer preference', () => {
+    expect(resolveShopUiChrome(undefined)).toBe('default');
+    expect(resolveShopUiChrome('wgu')).toBe('wgu');
+    expect(resolveShopUiChrome('homebrew-v3')).toBe('default');
   });
 
   it('picks a folder sheet variant by majority', () => {
