@@ -72,7 +72,7 @@ import { maxCombatantStats, maxEntityStats, resetCombatant, resetEntityCombatSta
 import { CombatantChangeLogFooter, EditableValueWithNote, GridHpEditPopover, RoundNoteField } from './phase1-change-log-ui';
 import { PhaseViewSwitch } from '../phase-switch/PhaseViewSwitch';
 import { ConfirmDialog, SettingsSurface } from './phase1-campaign-settings';
-import { Phase1CampaignHome, Phase1CreatureStatWindow, Phase1PcStatWindow } from './phase1-campaign-home';
+import { orderEncounters, Phase1CampaignHome, Phase1CreatureStatWindow, Phase1PcStatWindow } from './phase1-campaign-home';
 import { Phase1PcStatBlocksModal } from './phase1-pc-stat-blocks';
 import { CAMPAIGN_SLOT_CAP, CHARACTER_SLOT_CAP, GUIDE_BLUE } from '@constants/data';
 import { PATREON_URL } from '@constants/urls';
@@ -3805,6 +3805,8 @@ function EncounterWorkspace({ campaign, encounters, players, selectedEncounter, 
               isGm={isGm}
               folders={campaign.meta_data?.encounter_folders ?? []}
               onFoldersChange={(encounterFolders) => onUpdateCampaign({ ...campaign, meta_data: { ...campaign.meta_data, encounter_folders: encounterFolders } })}
+              encounterOrder={campaign.meta_data?.encounter_order}
+              onReorderEncounters={isGm ? (ids) => onUpdateCampaign({ ...campaign, meta_data: { ...campaign.meta_data, encounter_order: ids } }) : undefined}
               onMoveEncounter={(encounter, folderId) => onUpdateEncounter({ ...encounter, meta_data: { ...encounter.meta_data, folder_id: folderId } })}
               onTogglePlayerVisible={(encounter, shown) => onUpdateEncounter({ ...encounter, meta_data: { ...encounter.meta_data, player_visible: shown } })}
               onToggleMaskCombatants={(encounter, masked) => onUpdateEncounter({ ...encounter, meta_data: { ...encounter.meta_data, mask_combatants: masked } })}
@@ -4373,7 +4375,7 @@ function CampaignRail({ campaign, encounters, players, campaignPlayers, outComba
       <RailLabel icon={<Swords size={14} />} label='Encounters' count={encounters.length} open={encountersOpen} onToggle={() => setEncountersOpen((value) => !value)} onContextMenu={isGm ? (event) => openSectionMenu(event, 'encounter') : undefined} />
       {encountersOpen && (
         <nav className='px-2 pb-4' onContextMenu={isGm ? (event) => openSectionMenu(event, 'encounter') : undefined}>
-          {encounters.map((encounter) => (
+          {orderEncounters(encounters, campaign?.meta_data?.encounter_order).map((encounter) => (
             <Link
               key={encounter.id}
               to={phase1EncounterPath(encounter.id, campaign?.id)}

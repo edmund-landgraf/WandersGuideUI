@@ -430,6 +430,32 @@ function folderChildren(folders: EncounterFolder[], parentId: string | null) {
   return folders.filter((folder) => (folder.parent_id ?? null) === parentId).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
 }
 
+/** Move `moving` so they sit just before or just after `targetId`, keeping their previous relative order. */
+export function moveEncounterIds(order: number[], moving: number[], targetId: number, after: boolean): number[] {
+  const movingSet = new Set(moving.filter((id) => id !== targetId));
+  if (movingSet.size === 0 || !order.includes(targetId)) return order;
+  const movingOrdered = order.filter((id) => movingSet.has(id));
+  const rest = order.filter((id) => !movingSet.has(id));
+  let at = rest.indexOf(targetId);
+  if (at < 0) return order;
+  if (after) at += 1;
+  rest.splice(at, 0, ...movingOrdered);
+  return rest;
+}
+
+export function orderEncounters<T extends { id: number }>(list: T[], order: number[] | undefined): T[] {
+  if (!order?.length) return list;
+  const rank = new Map(order.map((id, index) => [id, index]));
+  return [...list].sort((a, b) => {
+    const left = rank.get(a.id);
+    const right = rank.get(b.id);
+    if (left == null && right == null) return 0;
+    if (left == null) return 1;
+    if (right == null) return -1;
+    return left - right;
+  });
+}
+
 function folderDescendantIds(folders: EncounterFolder[], id: string) {
   const doomed = new Set<string>([id]);
   let grew = true;
@@ -445,12 +471,14 @@ function folderDescendantIds(folders: EncounterFolder[], id: string) {
   return doomed;
 }
 
-export function Phase1CampaignHome({ campaignId, players, encounters, notes = [], wide = false, isGm = false, folders = [], onFoldersChange, onMoveEncounter, onTogglePlayerVisible, onToggleMaskCombatants, onAddEncounterNote, onDeleteNote, inParty, canEditParty = false, onAddToParty, onLeaveParty, onReorderParty, partyOrder, partyError }: { campaignId: number; players: Character[]; encounters: Encounter[]; notes?: CampaignHomeNote[]; wide?: boolean; isGm?: boolean; folders?: EncounterFolder[]; onFoldersChange?: (folders: EncounterFolder[]) => void; onMoveEncounter?: (encounter: Encounter, folderId: string | null) => void; onTogglePlayerVisible?: (encounter: Encounter, shown: boolean) => void; onToggleMaskCombatants?: (encounter: Encounter, masked: boolean) => void; onAddEncounterNote?: (encounter: Encounter) => void; onDeleteNote?: (index: number) => void; inParty?: (characterId: number) => boolean; canEditParty?: boolean; onAddToParty?: (characterId: number) => void; onLeaveParty?: (characterId: number) => void; onReorderParty?: (ids: number[]) => void; partyOrder?: number[]; partyError?: string | null }) {
+export function Phase1CampaignHome({ campaignId, players, encounters, notes = [], wide = false, isGm = false, folders = [], onFoldersChange, onMoveEncounter, onTogglePlayerVisible, onToggleMaskCombatants, onAddEncounterNote, onDeleteNote, inParty, canEditParty = false, onAddToParty, onLeaveParty, onReorderParty, partyOrder, partyError, encounterOrder, onReorderEncounters }: { campaignId: number; players: Character[]; encounters: Encounter[]; notes?: CampaignHomeNote[]; wide?: boolean; isGm?: boolean; folders?: EncounterFolder[]; onFoldersChange?: (folders: EncounterFolder[]) => void; onMoveEncounter?: (encounter: Encounter, folderId: string | null) => void; onTogglePlayerVisible?: (encounter: Encounter, shown: boolean) => void; onToggleMaskCombatants?: (encounter: Encounter, masked: boolean) => void; onAddEncounterNote?: (encounter: Encounter) => void; onDeleteNote?: (index: number) => void; inParty?: (characterId: number) => boolean; canEditParty?: boolean; onAddToParty?: (characterId: number) => void; onLeaveParty?: (characterId: number) => void; onReorderParty?: (ids: number[]) => void; partyOrder?: number[]; partyError?: string | null; encounterOrder?: number[]; onReorderEncounters?: (ids: number[]) => void }) {
   const navigate = useNavigate();
   const session = useAuthSession();
   const [windows, setWindows] = useState<PcWindow[]>([]);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [dropFolderId, setDropFolderId] = useState<string | null>(null);
+  const [encounterOverId, setEncounterOverId] = useState<number | null>(null);
+  const draggingEncounterIds = useRef<number[]>([]);
   const [moveMenu, setMoveMenu] = useState<{ x: number; y: number; ids: number[] } | null>(null);
   const [pendingNoteDelete, setPendingNoteDelete] = useState<CampaignHomeNote | null>(null);
   const [folderMenu, setFolderMenu] = useState<{ x: number; y: number; id: string } | null>(null);
@@ -477,10 +505,10 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
   const [folderPaneWidth, setFolderPaneWidth] = useState(readFolderPaneWidth);
   const knownFolderIds = new Set(folders.map((folder) => folder.id));
   const rootFolders = folderChildren(folders, null);
-  const ungrouped = encounters.filter((encounter) => {
+  const ungrouped = orderEncounters(encounters.filter((encounter) => {
     const folderId = encounter.meta_data?.folder_id;
     return !folderId || !knownFolderIds.has(folderId);
-  });
+  }), encounterOrder);
 
   useEffect(() => {
     setOpenFolderId(localStorage.getItem(openKey));
@@ -535,7 +563,18 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
   }
 
   function encountersIn(folderId: string) {
-    return encounters.filter((encounter) => encounter.meta_data?.folder_id === folderId);
+    return orderEncounters(encounters.filter((encounter) => encounter.meta_data?.folder_id === folderId), encounterOrder);
+  }
+
+  function reorderAt(targetId: number, after: boolean) {
+    const moving = draggingEncounterIds.current.filter((id) => id !== targetId);
+    if (!onReorderEncounters || moving.length === 0) return;
+    const currentIds = encounters.map((item) => item.id);
+    const known = new Set(currentIds);
+    const stored = encounterOrder ?? [];
+    const base = [...stored.filter((id) => known.has(id)), ...currentIds.filter((id) => !stored.includes(id))];
+    const next = moveEncounterIds(base, moving, targetId, after);
+    if (next !== base) onReorderEncounters(next);
   }
 
   function folderCount(folderId: string): number {
@@ -697,7 +736,7 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
         key={encounter.id}
         draggable={isGm}
         aria-selected={selected}
-        className={`cursor-pointer border-b border-p1-border select-none ${selected ? 'bg-p1-accent/25 hover:bg-p1-accent/25' : 'bg-p1-page/88 hover:bg-p1-page/94'}`}
+        className={`cursor-pointer border-b border-p1-border select-none ${encounterOverId === encounter.id ? 'bg-p1-accent/25 hover:bg-p1-accent/25' : selected ? 'bg-p1-accent/25 hover:bg-p1-accent/25' : 'bg-p1-page/88 hover:bg-p1-page/94'}`}
         onMouseDown={(event) => {
           if (event.shiftKey) event.preventDefault();
         }}
@@ -725,10 +764,35 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
         }}
         onDragStart={(event) => {
           const ids = movingIds(encounter.id);
+          draggingEncounterIds.current = ids;
           const payload = JSON.stringify(ids);
           event.dataTransfer.setData('application/x-encounter-ids', payload);
           event.dataTransfer.setData('text/plain', payload);
           event.dataTransfer.effectAllowed = 'move';
+        }}
+        onDragEnd={() => {
+          draggingEncounterIds.current = [];
+          setEncounterOverId(null);
+        }}
+        onDragOver={(event) => {
+          if (!isGm || !onReorderEncounters || draggingEncounterIds.current.length === 0) return;
+          if (draggingEncounterIds.current.includes(encounter.id)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'move';
+          if (encounterOverId !== encounter.id) setEncounterOverId(encounter.id);
+        }}
+        onDragLeave={() => {
+          if (encounterOverId === encounter.id) setEncounterOverId(null);
+        }}
+        onDrop={(event) => {
+          if (!draggingEncounterIds.current.length || draggingEncounterIds.current.includes(encounter.id)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const rect = event.currentTarget.getBoundingClientRect();
+          reorderAt(encounter.id, event.clientY > rect.top + rect.height / 2);
+          draggingEncounterIds.current = [];
+          setEncounterOverId(null);
+          setDropFolderId(null);
         }}
         onContextMenu={(event) => {
           if (!isGm) return;

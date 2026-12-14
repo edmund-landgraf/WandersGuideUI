@@ -990,6 +990,8 @@ export const CampaignSchema = z.object({
       dice: DicePresetsSchema.optional(),
       roll_history: RollHistorySchema.optional(),
       encounter_folders: z.array(EncounterFolderSchema).optional(),
+      /** Encounter ids in campaign-home order. Ids missing from the list stay at the end in their stored order. */
+      encounter_order: z.array(z.number()).optional(),
     })
     .nullable(),
 });
