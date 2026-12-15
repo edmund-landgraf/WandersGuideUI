@@ -61,10 +61,11 @@ function parseDirectory(markdown: string): ToolGroup[] {
       continue;
     }
     const cells = splitTableRow(line);
-    if (cells[0] === 'Tool' || cells.every((cell) => /^-+$/.test(cell))) {
-      inTable = cells[0] === 'Tool';
+    if (cells[0] === 'Tool') {
+      inTable = true;
       continue;
     }
+    if (cells.every((cell) => /^-+$/.test(cell))) continue;
     if (!inTable || cells.length < 3 || !cells[0]) continue;
     current.tools.push({
       name: cells[0].replace(/`/g, ''),
