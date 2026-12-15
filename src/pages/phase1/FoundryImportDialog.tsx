@@ -19,6 +19,7 @@ import {
   type FoundryIdentitySeed,
 } from '@import/foundry/foundry-identity';
 import { persistFoundryPortraitUrl } from '@import/foundry/foundry-portrait';
+import { loadFoundryReverseLookup } from '@import/foundry/foundry-reverse';
 import {
   buildFoundryLoadoutSeed,
   foundryLoadoutSummary,
@@ -228,8 +229,9 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
         const hintSources = foundryIdentityHintSources(
           existing ? (characters.find((row) => row.id === existing.id) as Character | undefined) : undefined,
         );
-        const seed = await buildFoundryIdentitySeed(read.actor, assetOrigin, hintSources);
-        const loadout = await buildFoundryLoadoutSeed(read.actor, hintSources);
+        const reverse = await loadFoundryReverseLookup();
+        const seed = await buildFoundryIdentitySeed(read.actor, assetOrigin, hintSources, reverse);
+        const loadout = await buildFoundryLoadoutSeed(read.actor, hintSources, reverse);
         nextSeeds[read.plan.actorId] = seed;
         nextLoadouts[read.plan.actorId] = loadout;
         const existingRow = existing ? (characters.find((row) => row.id === existing.id) as Character | undefined) : undefined;
@@ -242,7 +244,7 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
           content_sources: mergeEnabledContentSources(existingRow?.content_sources),
           operation_data: seed.operation_data,
         } as Character;
-        const choices = await fillFoundryBuilderChoices(draft, read.actor);
+        const choices = await fillFoundryBuilderChoices(draft, read.actor, reverse);
         nextChoices[read.plan.actorId] = choices;
         nextSeeds[read.plan.actorId] = { ...seed, operation_data: { selections: choices.selections } };
       }
@@ -280,12 +282,13 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
         const assetOrigin = foundryOriginForAssets();
         const linked = found.action === 'update' ? (found.character as Character) : undefined;
         const hintSources = foundryIdentityHintSources(linked);
+        const reverse = await loadFoundryReverseLookup();
         let seed: FoundryIdentitySeed | null = identitySeeds[plan.actorId] ?? (actors[plan.actorId]
-          ? await buildFoundryIdentitySeed(actors[plan.actorId], assetOrigin, hintSources)
+          ? await buildFoundryIdentitySeed(actors[plan.actorId], assetOrigin, hintSources, reverse)
           : null);
         seed = await seedWithUploadedPortrait(seed, assetOrigin);
         const loadout = loadoutSeeds[plan.actorId] ?? (actors[plan.actorId]
-          ? await buildFoundryLoadoutSeed(actors[plan.actorId], hintSources)
+          ? await buildFoundryLoadoutSeed(actors[plan.actorId], hintSources, reverse)
           : null);
         if (found.action === 'update') {
           const existing = found.character as Character;
@@ -513,7 +516,10 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
               className='toolbar-button'
               disabled={busy || plans.length === 0 || plans.some((plan) => {
                 const found = matchPlan(plan);
-                return found.action === 'reject' || (found.action === 'create' && planImportWrite(plan, undefined).action === 'reject');
+                const choices = choiceSeeds[plan.actorId];
+                return found.action === 'reject'
+                  || (found.action === 'create' && planImportWrite(plan, undefined).action === 'reject')
+                  || (choices != null && !choices.complete);
               })}
               onClick={() => void write()}
             >

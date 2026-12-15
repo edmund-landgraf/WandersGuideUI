@@ -1,5 +1,6 @@
 import { COMMON_CORE_ID, PATHFINDER_CORE_ID } from '@constants/data';
-import { fetchContent } from '@content/content-store';
+import { fetchContent, fetchContentById } from '@content/content-store';
+import { reverseRowForItem, type FoundryReverseLookup } from './foundry-reverse';
 import { removeParentSelections } from '@operations/selection-tree';
 import type { Ancestry, Background, Character, Class } from '@schemas/content';
 
@@ -65,9 +66,15 @@ async function resolveCatalogRow<T extends { id: number; name: string; content_s
   kind: FoundryIdentitySlot,
   item: FoundryItem | undefined,
   contentSources: number[],
+  reverse: FoundryReverseLookup | null,
 ): Promise<{ option: T | null; label: string | null; reason: string | null }> {
   const name = typeof item?.name === 'string' ? item.name.trim() : '';
   if (!item || !name) return { option: null, label: null, reason: null };
+  const reverseRow = reverseRowForItem(reverse, item);
+  if (reverseRow?.sourceTable === kind) {
+    const byId = await fetchContentById<T>(kind, reverseRow.wgId);
+    if (byId) return { option: byId, label: byId.name, reason: null };
+  }
 
   const tryResolve = async (filterSources: number[] | undefined) => {
     const rows = await fetchContent<T>(
@@ -155,11 +162,12 @@ export async function buildFoundryIdentitySeed(
   actor: Record<string, unknown>,
   foundryOrigin: string,
   contentSources: number[] = [PATHFINDER_CORE_ID, COMMON_CORE_ID],
+  reverse: FoundryReverseLookup | null = null,
 ): Promise<FoundryIdentitySeed> {
   const [ancestryRow, backgroundRow, classRow] = await Promise.all([
-    resolveCatalogRow<Ancestry>('ancestry', foundryItemByType(actor, 'ancestry'), contentSources),
-    resolveCatalogRow<Background>('background', foundryItemByType(actor, 'background'), contentSources),
-    resolveCatalogRow<Class>('class', foundryItemByType(actor, 'class'), contentSources),
+    resolveCatalogRow<Ancestry>('ancestry', foundryItemByType(actor, 'ancestry'), contentSources, reverse),
+    resolveCatalogRow<Background>('background', foundryItemByType(actor, 'background'), contentSources, reverse),
+    resolveCatalogRow<Class>('class', foundryItemByType(actor, 'class'), contentSources, reverse),
   ]);
 
   const details: NonNullable<Character['details']> = {};

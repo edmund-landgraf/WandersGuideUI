@@ -7,6 +7,7 @@ import type { OperationResult } from '@schemas/operations';
 import { labelToVariable } from '@variables/variable-utils';
 import { cloneDeep, uniq } from 'lodash-es';
 import { foundryActorItems } from './foundry-identity';
+import { reverseRowForItem, type FoundryReverseLookup } from './foundry-reverse';
 
 const LINK_FLAG = 'foundry-wanderersguide-import';
 
@@ -27,6 +28,7 @@ export type FoundryChoiceSeed = {
   selections: Record<string, string>;
   matched: string[];
   remaining: number;
+  complete: boolean;
 };
 
 const SKIP_ITEM_TYPES = new Set(['ancestry', 'background', 'class', 'weapon', 'armor', 'equipment', 'consumable', 'backpack', 'condition']);
@@ -46,7 +48,10 @@ function flattenBoosts(value: unknown): string[] {
   return [];
 }
 
-export function collectFoundryChoicePicks(actor: Record<string, unknown>): FoundryChoicePick[] {
+export function collectFoundryChoicePicks(
+  actor: Record<string, unknown>,
+  reverse: FoundryReverseLookup | null = null,
+): FoundryChoicePick[] {
   const picks: FoundryChoicePick[] = [];
   const seen = new Set<string>();
   const add = (pick: FoundryChoicePick) => {
@@ -63,7 +68,10 @@ export function collectFoundryChoicePicks(actor: Record<string, unknown>): Found
     const contentId = link?.wgContentId != null ? String(link.wgContentId) : undefined;
     const wgVariable = typeof link?.wgVariable === 'string' ? link.wgVariable : undefined;
     if (!name || SKIP_ITEM_TYPES.has(type)) continue;
-    if (type === 'heritage' || type === 'feat' || type === 'action') add({ name, kind: 'block', id: contentId });
+    const reverseId = contentId ?? (reverseRowForItem(reverse, item)?.wgId != null
+      ? String(reverseRowForItem(reverse, item)!.wgId)
+      : undefined);
+    if (type === 'heritage' || type === 'feat' || type === 'action') add({ name, kind: 'block', id: reverseId });
     if (type === 'lore') {
       const loreName = /lore$/i.test(name) ? name : `${name} Lore`;
       add({ name: loreName, kind: 'skill', variable: wgVariable ?? `SKILL_${labelToVariable(loreName)}` });
@@ -199,6 +207,55 @@ export function matchUnfilledSelects(prefix: string, results: OperationResult[] 
   return fills;
 }
 
+function collectSelectionPaths(prefix: string, results: OperationResult[] | undefined, into: Set<string>) {
+  for (const result of results ?? []) {
+    if (!result?.selection) continue;
+    const path = `${prefix}_${result.selection.id}`;
+    into.add(path);
+    if (!result.result?.source) continue;
+    const nested = result.result.results;
+    if (!nested?.length) continue;
+    const selectionUUID = result.selection.id ?? '';
+    const resultUUID = result.result.source._select_uuid ?? '';
+    collectSelectionPaths(`${prefix}_${selectionUUID}_${resultUUID}`, nested, into);
+  }
+}
+
+/** A stored path is live when that node is still in the tree, or a child under it is. */
+export function selectionStillOpen(path: string, livePaths: ReadonlySet<string>): boolean {
+  if (livePaths.has(path)) return true;
+  const prefix = `${path}_`;
+  for (const live of livePaths) {
+    if (live.startsWith(prefix)) return true;
+  }
+  return false;
+}
+
+/** Drop selections whose node closed because an upstream choice changed. */
+export function pruneClosedSelections(selections: Record<string, string>, livePaths: ReadonlySet<string>): Record<string, string> {
+  const next: Record<string, string> = {};
+  for (const [path, value] of Object.entries(selections)) {
+    if (selectionStillOpen(path, livePaths)) next[path] = value;
+  }
+  return next;
+}
+
+export function collectPackageSelectionPaths(ors: OperationCharacterResultPackage): Set<string> {
+  const prefix = convertKeyToBasePrefix;
+  const paths = new Set<string>();
+  const walk = (key: string, results: OperationResult[] | undefined) => collectSelectionPaths(prefix(key), results, paths);
+  walk('characterResults', ors.characterResults);
+  walk('ancestryResults', ors.ancestryResults);
+  walk('backgroundResults', ors.backgroundResults);
+  walk('classResults', ors.classResults);
+  walk('class2Results', ors.class2Results);
+  for (const row of ors.contentSourceResults) collectSelectionPaths(prefix('contentSourceResults', row.baseSource.id), row.baseResults, paths);
+  for (const row of ors.itemResults) collectSelectionPaths(prefix('itemResults', row.baseSource.id), row.baseResults, paths);
+  for (const row of ors.ancestrySectionResults) collectSelectionPaths(prefix('ancestrySectionResults', row.baseSource.id), row.baseResults, paths);
+  for (const row of ors.classFeatureResults) collectSelectionPaths(prefix('classFeatureResults', row.baseSource.id), row.baseResults, paths);
+  return paths;
+}
+
 export function matchPackageSelections(ors: OperationCharacterResultPackage, picks: FoundryChoicePick[]): FoundryChoiceFill[] {
   const prefix = convertKeyToBasePrefix;
   return [
@@ -234,8 +291,9 @@ export function storedFoundrySelections(actor: Record<string, unknown>): Record<
 export async function fillFoundryBuilderChoices(
   character: Character,
   actor: Record<string, unknown>,
+  reverse: FoundryReverseLookup | null = null,
 ): Promise<FoundryChoiceSeed> {
-  const picks = collectFoundryChoicePicks(actor);
+  const picks = collectFoundryChoicePicks(actor, reverse);
   const sources = uniq([PATHFINDER_CORE_ID, COMMON_CORE_ID, ...(character.content_sources?.enabled ?? [])]);
   await fetchContentSources(sources);
   const content = await fetchContentPackage(sources, { fetchSources: true, fetchCreatures: false });
@@ -243,10 +301,12 @@ export async function fillFoundryBuilderChoices(
 
   const stored = storedFoundrySelections(actor);
   let selections = { ...(stored ?? {}), ...(character.operation_data?.selections ?? {}) };
-  const matched: string[] = stored ? Object.keys(stored) : [];
+  const claimed = new Map<string, string>();
   let remaining = 0;
 
-  for (let pass = 0; pass < 8; pass += 1) {
+  // Each pass re-runs the builder. Filling a node opens its children; changing
+  // one closes the previous branch. Closed paths are removed before the next pass.
+  for (let pass = 0; pass < 48; pass += 1) {
     const next: Character = {
       ...character,
       operation_data: { ...character.operation_data, selections },
@@ -255,16 +315,33 @@ export async function fillFoundryBuilderChoices(
       { type: 'CHARACTER', data: { character: cloneDeep(next), content, context: 'CHARACTER-BUILDER' } },
       { directExecution: true, silent: true },
     );
-    const fills = matchPackageSelections(ors, picks);
+    const live = collectPackageSelectionPaths(ors);
+    const pruned = pruneClosedSelections(selections, live);
+    for (const path of [...claimed.keys()]) {
+      if (!selectionStillOpen(path, live)) claimed.delete(path);
+    }
+    const treeChanged = Object.keys(pruned).length !== Object.keys(selections).length;
+    selections = pruned;
     remaining = remainingChoices(next, ors);
+    if (treeChanged) continue;
+
+    const claimedLabels = new Set(claimed.values());
+    const claimedIds = new Set(Object.values(selections));
+    const available = picks.filter((pick) => {
+      if (pick.id && claimedIds.has(pick.id)) return false;
+      if (claimedLabels.has(pick.name)) return false;
+      return true;
+    });
+    const fills = matchPackageSelections(ors, available);
     if (!fills.length) break;
     for (const fill of fills) {
       selections[fill.path] = fill.value;
-      if (!matched.includes(fill.label)) matched.push(fill.label);
+      claimed.set(fill.path, fill.label);
     }
   }
 
-  return { selections, matched, remaining };
+  const matched = [...new Set(claimed.values())];
+  return { selections, matched, remaining, complete: remaining === 0 };
 }
 
 export function foundryChoiceSummary(seed: FoundryChoiceSeed | undefined) {
@@ -272,6 +349,8 @@ export function foundryChoiceSummary(seed: FoundryChoiceSeed | undefined) {
   const mapped = seed.matched.length
     ? `Builder choices mapped: ${seed.matched.slice(0, 8).join(', ')}${seed.matched.length > 8 ? '…' : ''}.`
     : 'No builder choices could be mapped from Foundry.';
-  const left = seed.remaining > 0 ? `${seed.remaining} builder choice${seed.remaining === 1 ? '' : 's'} still open.` : 'No builder choices left open.';
+  const left = seed.complete
+    ? 'Every builder choice is selected.'
+    : `${seed.remaining} builder choice${seed.remaining === 1 ? '' : 's'} still open. Import stays unfinished until those are selected.`;
   return `${mapped} ${left}`;
 }

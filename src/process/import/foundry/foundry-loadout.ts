@@ -1,10 +1,11 @@
 import { COMMON_CORE_ID, PATHFINDER_CORE_ID } from '@constants/data';
-import { fetchContent } from '@content/content-store';
+import { fetchContent, fetchContentById } from '@content/content-store';
+import { reverseRowForItem, type FoundryReverseLookup } from './foundry-reverse';
 import { getConditionByName } from '@conditions/condition-handler';
 import type { Character, Condition, InventoryItem, Item } from '@schemas/content';
 import { foundryActorItems, pickFoundryCatalogRow } from './foundry-identity';
 
-const GEAR_TYPES = new Set(['weapon', 'armor', 'equipment', 'consumable', 'backpack']);
+const GEAR_TYPES = new Set(['weapon', 'armor', 'shield', 'equipment', 'consumable', 'backpack', 'treasure', 'ammo', 'kit']);
 
 type FoundryGearItem = {
   _id?: unknown;
@@ -84,6 +85,7 @@ export type FoundryLoadoutSeed = {
 export async function buildFoundryLoadoutSeed(
   actor: Record<string, unknown>,
   contentSources: number[] = [PATHFINDER_CORE_ID, COMMON_CORE_ID],
+  reverse: FoundryReverseLookup | null = null,
 ): Promise<FoundryLoadoutSeed> {
   const gear = foundryActorItems(actor).filter((row) => GEAR_TYPES.has(String(row.type ?? ''))) as FoundryGearItem[];
   const byId = new Map<string, FoundryGearItem>();
@@ -99,6 +101,16 @@ export async function buildFoundryLoadoutSeed(
   for (const row of gear) {
     const name = typeof row.name === 'string' ? row.name.trim() : '';
     if (!name) continue;
+    const reverseRow = reverseRowForItem(reverse, row);
+    if (reverseRow?.sourceTable === 'item') {
+      const byId = await fetchContentById<Item>('item', reverseRow.wgId);
+      if (byId) {
+        const id = typeof row._id === 'string' ? row._id : name;
+        resolved.set(id, { foundry: row, catalog: byId });
+        if (!matchedItems.includes(byId.name)) matchedItems.push(byId.name);
+        continue;
+      }
+    }
     const tryResolve = async (filterSources: number[] | undefined, query: string) => {
       const rows = await fetchContent<Item>(
         'item',

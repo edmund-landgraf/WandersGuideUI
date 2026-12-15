@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   collectFoundryChoicePicks,
   matchUnfilledSelects,
+  pruneClosedSelections,
   storedFoundrySelections,
   takeMatchingOption,
 } from './foundry-choices';
@@ -62,5 +63,17 @@ describe('foundry builder choices', () => {
       },
     ], picks);
     expect(fills).toEqual([{ path: 'class-feature-12_feat-op', value: '901', label: 'Nimble Dodge' }]);
+  });
+
+  it('drops a child selection when its upstream node closes', () => {
+    const live = new Set(['class-feature-1_racket', 'class-feature-1_racket_thief_feat']);
+    expect(pruneClosedSelections({
+      'class-feature-1_racket': 'thief',
+      'class-feature-1_racket_thief_feat': 'nimble',
+      'class-feature-1_racket_scoundrel_feat': 'old',
+    }, live)).toEqual({
+      'class-feature-1_racket': 'thief',
+      'class-feature-1_racket_thief_feat': 'nimble',
+    });
   });
 });
