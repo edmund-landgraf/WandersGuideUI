@@ -12,6 +12,7 @@ type FoundryGearItem = {
   type?: unknown;
   name?: unknown;
   system?: {
+    slug?: unknown;
     containerId?: unknown;
     quantity?: { value?: unknown };
     equipped?: { carryType?: unknown; invested?: unknown };
