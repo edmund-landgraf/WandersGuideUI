@@ -213,3 +213,43 @@ test("dual class requires set_variant, then class_2, and clearing the variant dr
   setCharacterFetch(null);
   setCharacterWriteApplier(undefined);
 });
+
+test("set_identity accepts a Common Core ancestry when that book is not in the enabled list", async () => {
+  let character: Record<string, unknown> = {
+    id: 168,
+    name: "Witch Familiar Import Test",
+    level: 1,
+    updated_at: "2026-12-05T00:00:00.000Z",
+    content_sources: { enabled: [1, 8, 7] },
+    details: {},
+    operation_data: { selections: {} },
+  };
+  setCharacterWriteApplier(null);
+  setCharacterFetch(async (input, init) => {
+    const url = String(input);
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    if (url.endsWith("/find-character")) return jsonResponse({ status: "success", data: character });
+    if (url.endsWith("/find-ancestry")) {
+      assert.deepEqual(body.content_sources, [3, 1, 8, 7]);
+      return jsonResponse({ status: "success", data: [{ id: 8, name: "Human" }] });
+    }
+    if (url.endsWith("/update-character")) {
+      character = { ...character, ...body, updated_at: "2026-12-05T00:01:00.000Z" };
+      return jsonResponse({ status: "success", data: character });
+    }
+    return jsonResponse({ status: "error", message: "unexpected" }, 404);
+  });
+
+  const server = new McpServer({ name: "test", version: "0.0.0" });
+  registerCatalog(server, () => "user-1");
+  const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test", version: "0.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+  const identity = await client.callTool({ name: "set_identity", arguments: { characterId: 168, slot: "ancestry", optionId: 8 } });
+  assert.equal(identity.isError, undefined);
+  assert.equal((character.details as { ancestry?: { name?: string } }).ancestry?.name, "Human");
+
+  setCharacterFetch(null);
+  setCharacterWriteApplier(undefined);
+});

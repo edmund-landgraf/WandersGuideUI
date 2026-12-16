@@ -155,6 +155,12 @@ export function enabledIds(row: CharacterRow) {
   return Array.isArray(sources) ? sources.filter((id): id is number => typeof id === "number") : [];
 }
 
+/** Ancestry and background records live in Common Core. The character sheet always includes that book. */
+export function booksForKind(kind: string, enabled: number[]) {
+  if (kind === "ancestry" || kind === "background") return [...new Set([3, ...enabled])];
+  return enabled;
+}
+
 export function registerCharacterCatalog(server: McpServer, userId: () => string) {
   server.registerTool(
     "create_character",
@@ -255,7 +261,7 @@ export function registerCharacterCatalog(server: McpServer, userId: () => string
       if (!sources && args.characterId !== undefined) {
         const loaded = await loadRow(userId(), args.characterId);
         if (!loaded.ok) return fail(loaded);
-        sources = enabledIds(loaded.data);
+        sources = booksForKind(args.kind, enabledIds(loaded.data));
       }
       const body: Record<string, unknown> = {};
       if (sources) body.content_sources = sources;
@@ -329,14 +335,19 @@ export function registerCharacterCatalog(server: McpServer, userId: () => string
         return textResult("Turn on dual class with set_variant before setting class_2.", { code: "VALIDATION_ERROR", retryable: false }, true);
       }
       const kind = args.slot === "class" || args.slot === "class_2" ? "class" : args.slot;
-      const found = await invokeFunction(userId(), KINDS[kind], { id: args.optionId, content_sources: enabledIds(loaded.data) });
+      const sources = booksForKind(kind, enabledIds(loaded.data));
+      const found = await invokeFunction(userId(), KINDS[kind], { id: args.optionId, content_sources: sources });
       if (!found.ok) return fail(found);
       const option = Array.isArray(found.data) ? found.data[0] : found.data;
       if (!option || typeof option !== "object") return textResult("Option not found in the character's books.", { code: "NOT_FOUND", retryable: false }, true);
       const sourceId = (option as { content_source_id?: unknown }).content_source_id;
-      const allowedSources = new Set([3, ...enabledIds(loaded.data)]);
-      if (typeof sourceId !== "number" || !allowedSources.has(sourceId)) {
-        return textResult("Option not found in the character's books.", { code: "NOT_IN_BOOKS", retryable: false, content_source_id: sourceId ?? null }, true);
+      const allowedSources = new Set(sources);
+      const returnedId = (option as { id?: unknown }).id;
+      const inBooks = typeof sourceId === "number"
+        ? allowedSources.has(sourceId)
+        : returnedId === args.optionId;
+      if (!inBooks) {
+        return textResult("Option not found in the character's books.", { code: "NOT_IN_BOOKS", retryable: false, content_source_id: typeof sourceId === "number" ? sourceId : null }, true);
       }
       const details = { ...((loaded.data.details as Record<string, unknown> | undefined) ?? {}) };
       const operation = (loaded.data.operation_data as Record<string, unknown> | undefined) ?? {};
