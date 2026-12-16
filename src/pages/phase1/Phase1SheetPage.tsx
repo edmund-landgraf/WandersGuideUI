@@ -13,6 +13,7 @@ import exportToPDF from '@export/export-to-pdf';
 import { cloneDeep } from 'lodash-es';
 import { noteContentsToMarkdown, ProseMarkdown } from './phase1-markdown';
 import { PlateNotesEditor } from './phase1-plate-notes';
+import { FamiliarAbilitiesPanel } from './phase1-familiar-abilities';
 import { Phase1PortraitModal } from './phase1-portrait-modal';
 import { persistPublicArtUrl } from '@upload/image-upload';
 import { publicArtSrc } from '@utils/public-art-url';
@@ -552,11 +553,21 @@ export function Phase1SheetPage() {
           {tab === 'Spells' && <SpellsPanel combatant={combatant} spellActions={spellActions} />}
           {tab === 'Feats' && <AbilitiesPanel combatant={combatant} />}
           {tab === 'Companions' && (
-            <CompanionsSection
-              character={character}
-              canEdit={canEdit}
-              onChange={(companions) => patchCharacter((current) => ({ ...current, companions: { list: companions } }))}
-            />
+            <>
+              <FamiliarAbilitiesPanel
+                character={character}
+                canEdit={canEdit}
+                onChange={(familiar_abilities) => patchCharacter((current) => ({
+                  ...current,
+                  meta_data: { ...(current.meta_data ?? {}), familiar_abilities },
+                }))}
+              />
+              <CompanionsSection
+                character={character}
+                canEdit={canEdit}
+                onChange={(companions) => patchCharacter((current) => ({ ...current, companions: { list: companions } }))}
+              />
+            </>
           )}
           {tab === 'Details' && <DetailsPanel combatant={combatant} />}
           {tab === 'Notes' && <CharacterNotesPanel notes={character.notes} canEdit={canEdit} onChange={(notes) => patchCharacter((current) => ({ ...current, notes }))} />}

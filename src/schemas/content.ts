@@ -754,6 +754,8 @@ export const LivingEntityMetaSchema = z.object({
     })
     .optional(),
   foundry: FoundryCharacterMetaSchema.optional(),
+  /** Familiar and master abilities prepared for this character's familiar. Names only. */
+  familiar_abilities: z.array(z.string()).optional(),
 });
 
 export const LivingEntitySchema = z.object({
