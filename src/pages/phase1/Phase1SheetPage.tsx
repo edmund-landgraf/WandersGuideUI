@@ -13,7 +13,7 @@ import exportToPDF from '@export/export-to-pdf';
 import { cloneDeep } from 'lodash-es';
 import { noteContentsToMarkdown, ProseMarkdown } from './phase1-markdown';
 import { PlateNotesEditor } from './phase1-plate-notes';
-import { FamiliarAbilitiesPanel } from './phase1-familiar-abilities';
+import { FamiliarAbilitiesPanel } from './phase1-familiar-abilities.tsx';
 import { Phase1PortraitModal } from './phase1-portrait-modal';
 import { persistPublicArtUrl } from '@upload/image-upload';
 import { publicArtSrc } from '@utils/public-art-url';
