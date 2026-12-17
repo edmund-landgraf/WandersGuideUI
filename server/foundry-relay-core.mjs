@@ -9,6 +9,7 @@ const MAX_BROWSER_BODY = 4_096;
 const MAX_MODULE_BODY = 1_500_000;
 const WAIT_MS = 20_000;
 const READ_MS = 8_000;
+const PUSH_MS = 45_000;
 const SESSION_MS = 60_000;
 const MAX_SESSIONS = 256;
 const MIN_CODE = 16;
@@ -119,6 +120,16 @@ export function createFoundryRelay({ allowOrigins = [], log = () => {} } = {}) {
       clearTimeout(session.pending.timer);
       session.pending.reject(Object.assign(new Error('gone'), { status: 503 }));
       session.pending = null;
+    }
+    if (session.push) {
+      clearTimeout(session.push.timer);
+      session.push.reject(Object.assign(new Error('gone'), { status: 503 }));
+      session.push = null;
+    }
+    if (session.inbox) {
+      clearTimeout(session.inbox.timer);
+      session.inbox.resolve({ type: 'bye' });
+      session.inbox = null;
     }
   }
 
@@ -261,6 +272,8 @@ export function createFoundryRelay({ allowOrigins = [], log = () => {} } = {}) {
       waiter: null,
       queued: null,
       pending: null,
+      push: null,
+      inbox: null,
       expires: Date.now() + SESSION_MS,
     };
     sessions.set(token, session);
@@ -365,6 +378,192 @@ export function createFoundryRelay({ allowOrigins = [], log = () => {} } = {}) {
     } catch (error) {
       pending.reject(Object.assign(new Error('shape'), { status: error.status || 502 }));
     }
+    send(res, 200, { ok: true }, req);
+  }
+
+  function finiteNumber(value) {
+    return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  }
+
+  function normalizePush(body, worldId) {
+    if (!body || typeof body !== 'object') return null;
+    const combatId = typeof body.combatId === 'string' && ID_TEXT.test(body.combatId) ? body.combatId : '';
+    if (!combatId) return null;
+    if (body.worldId !== worldId) return null;
+    if (!Array.isArray(body.combatants) || body.combatants.length > 40) return null;
+    const combatants = [];
+    for (const row of body.combatants) {
+      if (!row || typeof row !== 'object') return null;
+      const initiative = finiteNumber(row.initiative);
+      const hp = finiteNumber(row.hp);
+      const hpMax = finiteNumber(row.hpMax);
+      if (row.kind === 'character') {
+        const actorId = typeof row.actorId === 'string' && ID_TEXT.test(row.actorId) ? row.actorId : '';
+        const actor = scrubActor(row.actor, actorId);
+        if (!actorId || !actor) return null;
+        combatants.push({
+          kind: 'character',
+          actorId,
+          name: typeof row.name === 'string' ? row.name.slice(0, 200) : '',
+          ...(initiative !== undefined ? { initiative } : {}),
+          ...(hp !== undefined ? { hp } : {}),
+          actor,
+        });
+        continue;
+      }
+      if (row.kind !== 'creature' && row.kind !== 'hazard') return null;
+      const name = typeof row.name === 'string' ? row.name.trim().slice(0, 200) : '';
+      if (!name) return null;
+      combatants.push({
+        kind: row.kind,
+        name,
+        ...(typeof row.slug === 'string' && row.slug ? { slug: row.slug.slice(0, 120) } : {}),
+        ...(finiteNumber(row.level) !== undefined ? { level: finiteNumber(row.level) } : {}),
+        ...(finiteNumber(row.disposition) !== undefined ? { disposition: finiteNumber(row.disposition) } : {}),
+        ...(initiative !== undefined ? { initiative } : {}),
+        ...(hp !== undefined ? { hp } : {}),
+        ...(hpMax !== undefined ? { hpMax } : {}),
+      });
+    }
+    return {
+      combatId,
+      worldId,
+      name: typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 200) : 'Encounter',
+      combatants,
+    };
+  }
+
+  function deliverPush(session) {
+    if (!session.push || !session.inbox || session.push.delivered) return;
+    session.push.delivered = true;
+    const inbox = session.inbox;
+    session.inbox = null;
+    clearTimeout(inbox.timer);
+    inbox.resolve({ type: 'combat', requestId: session.push.requestId, combat: session.push.combat });
+  }
+
+  async function pushCombat(req, res) {
+    const session = sessionFromToken(req.headers['x-wgi-relay-session']);
+    if (!session) {
+      send(res, 401, { message: 'Connection code rejected.' }, req);
+      return;
+    }
+    const body = await readBody(req, MAX_MODULE_BODY);
+    const combat = normalizePush(body, session.worldId);
+    if (!combat) {
+      trace('push-rejected', { worldId: session.worldId, reason: 'shape' });
+      send(res, 400, { message: 'The Foundry world did not answer.' }, req);
+      return;
+    }
+    if (session.push) {
+      send(res, 429, { message: 'Wanderer\'s Guide did not answer.' }, req);
+      return;
+    }
+    const requestId = randomBytes(8).toString('hex');
+    let settled = false;
+    const result = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (session.push && session.push.requestId === requestId) session.push = null;
+        reject(Object.assign(new Error('timeout'), { status: 502 }));
+      }, PUSH_MS);
+      session.push = {
+        requestId,
+        combat,
+        delivered: false,
+        timer,
+        resolve: (value) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject: (error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          reject(error);
+        },
+      };
+      touch(session);
+      deliverPush(session);
+    }).catch((error) => error);
+    if (session.push && session.push.requestId === requestId) session.push = null;
+    if (result instanceof Error) {
+      trace('push-rejected', { worldId: session.worldId, reason: result.message || 'timeout' });
+      send(res, 502, { message: 'Wanderer\'s Guide did not answer.' }, req);
+      return;
+    }
+    trace('push', { worldId: session.worldId, combatants: combat.combatants.length, ok: result.ok === true });
+    send(res, 200, {
+      ok: result.ok === true,
+      ...(typeof result.encounterId === 'number' ? { encounterId: result.encounterId } : {}),
+      ...(typeof result.message === 'string' ? { message: result.message.slice(0, 400) } : {}),
+    }, req);
+  }
+
+  async function inbox(req, res) {
+    const body = await readBody(req, MAX_BROWSER_BODY);
+    const origin = worldOrigin(body.origin);
+    const code = typeof body.code === 'string' ? body.code.trim() : '';
+    if (!origin || !code) {
+      send(res, 400, { message: 'The Foundry world did not answer.' }, req);
+      return;
+    }
+    const session = sessionFromCode(code, origin);
+    if (!session) {
+      send(res, 401, { message: 'Connection code rejected.' }, req);
+      return;
+    }
+    touch(session);
+    if (session.inbox) {
+      send(res, 429, { message: 'Wanderer\'s Guide did not answer.' }, req);
+      return;
+    }
+    if (session.push && !session.push.delivered) {
+      const requestId = session.push.requestId;
+      const combat = session.push.combat;
+      session.push.delivered = true;
+      send(res, 200, { type: 'combat', requestId, combat }, req);
+      return;
+    }
+    let settled = false;
+    const job = await new Promise((resolve) => {
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        if (session.inbox) session.inbox = null;
+        clearTimeout(timer);
+        resolve(value);
+      };
+      const timer = setTimeout(() => finish({ type: 'idle' }), WAIT_MS);
+      session.inbox = { resolve: finish, timer };
+      deliverPush(session);
+    });
+    if (res.writableEnded) return;
+    if (!sessions.has(session.token)) {
+      send(res, 401, { message: 'Connection code rejected.' }, req);
+      return;
+    }
+    send(res, 200, job, req);
+  }
+
+  async function inboxResult(req, res) {
+    const body = await readBody(req, MAX_BROWSER_BODY);
+    const origin = worldOrigin(body.origin);
+    const code = typeof body.code === 'string' ? body.code.trim() : '';
+    const session = origin && code ? sessionFromCode(code, origin) : null;
+    if (!session || !session.push || body.requestId !== session.push.requestId) {
+      send(res, session ? 409 : 401, { message: session ? 'Wanderer\'s Guide did not answer.' : 'Connection code rejected.' }, req);
+      return;
+    }
+    const push = session.push;
+    session.push = null;
+    push.resolve({
+      ok: body.ok === true,
+      encounterId: typeof body.encounterId === 'number' ? body.encounterId : undefined,
+      message: typeof body.message === 'string' ? body.message : '',
+    });
+    touch(session);
     send(res, 200, { ok: true }, req);
   }
 
@@ -521,6 +720,9 @@ export function createFoundryRelay({ allowOrigins = [], log = () => {} } = {}) {
         if (path === '/foundry-relay/v1/connect') return await connect(req, res);
         if (path === '/foundry-relay/v1/wait') return await wait(req, res);
         if (path === '/foundry-relay/v1/respond') return await respond(req, res);
+        if (path === '/foundry-relay/v1/push') return await pushCombat(req, res);
+        if (path === '/foundry-relay/v1/inbox') return await inbox(req, res);
+        if (path === '/foundry-relay/v1/inbox-result') return await inboxResult(req, res);
         if (path === '/foundry-relay/v1/characters') return await browserRead(req, res, 'list');
         if (path === '/foundry-relay/v1/actor') return await browserRead(req, res, 'actor');
         if (path === '/foundry-relay/v1/asset') return await browserAsset(req, res);

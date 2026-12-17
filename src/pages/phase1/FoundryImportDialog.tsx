@@ -33,6 +33,7 @@ import {
   foundryMeta,
   foundryRelayRead,
   foundryRelayUrl,
+  writeFoundryRelayLink,
   generateFoundryConnectionCode,
   normalizeFoundryWorldAddress,
   partyFolders,
@@ -151,6 +152,7 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
     setBusy(true);
     setError(null);
     try {
+      writeFoundryRelayLink(origin, code);
       const body = await foundryRelayRead<{ characters?: FoundryListRow[] }>(foundryRelayUrl(), origin, code, 'list');
       const list = (body.characters ?? []).filter((row) => row.id);
       setRows(list);

@@ -4,6 +4,8 @@
 export const RELAY_CHARACTERS = '/foundry-relay/v1/characters';
 export const RELAY_ACTOR = '/foundry-relay/v1/actor';
 export const RELAY_ASSET = '/foundry-relay/v1/asset';
+export const RELAY_INBOX = '/foundry-relay/v1/inbox';
+export const RELAY_INBOX_RESULT = '/foundry-relay/v1/inbox-result';
 
 export const FOUNDRY_CONNECTION_CODE_LENGTH = 16;
 
@@ -179,6 +181,61 @@ export async function foundryRelayRead<T>(
   } catch {
     throw new Error('The Foundry world did not answer.');
   }
+}
+
+const RELAY_LINK_KEY = 'wgui-foundry-relay-link';
+
+export function readFoundryRelayLink(): { origin: string; code: string } | null {
+  try {
+    const raw = localStorage.getItem(RELAY_LINK_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { origin?: unknown; code?: unknown };
+    if (typeof parsed.origin !== 'string' || typeof parsed.code !== 'string') return null;
+    if (!parsed.origin.trim() || parsed.code.trim().length < 16) return null;
+    return { origin: parsed.origin, code: parsed.code };
+  } catch {
+    return null;
+  }
+}
+
+export function writeFoundryRelayLink(origin: string, code: string) {
+  localStorage.setItem(RELAY_LINK_KEY, JSON.stringify({ origin, code }));
+}
+
+async function relayPost<T>(relayUrl: string, path: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+  const base = relayUrl.trim().replace(/\/$/, '');
+  let response: Response;
+  try {
+    response = await fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new Error('The Foundry world did not answer.');
+  }
+  if (response.status === 401 || response.status === 403) throw new Error('Connection code rejected.');
+  if (!response.ok) throw new Error("Wanderer's Guide did not answer.");
+  return (await response.json()) as T;
+}
+
+export function foundryRelayInbox<T>(relayUrl: string, origin: string, code: string, signal?: AbortSignal): Promise<T> {
+  return relayPost(relayUrl, RELAY_INBOX, { origin: normalizeFoundryWorldAddress(origin), code: code.trim() }, signal);
+}
+
+export function foundryRelayInboxResult(
+  relayUrl: string,
+  origin: string,
+  code: string,
+  body: { requestId: string; ok: boolean; encounterId?: number; message?: string },
+): Promise<{ ok?: boolean }> {
+  return relayPost(relayUrl, RELAY_INBOX_RESULT, {
+    origin: normalizeFoundryWorldAddress(origin),
+    code: code.trim(),
+    ...body,
+  });
 }
 
 /** Classify one actor. Name and level are copied when they are already a string and a number. Everything else is kept verbatim or dropped with a reason. */

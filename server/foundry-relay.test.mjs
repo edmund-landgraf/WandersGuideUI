@@ -317,4 +317,110 @@ describe('foundry relay', () => {
       server.close();
     }
   });
+
+  it('delivers a Foundry combat push to the waiting Wanderer\'s Guide page and drops monster stat blocks', async () => {
+    const { server, base } = await listen(createFoundryRelay());
+    try {
+      const joined = await connect(base);
+      const token = joined.json.session;
+      const waiting = post(base, '/foundry-relay/v1/inbox', { code: CODE, origin: ORIGIN });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      const pushed = post(base, '/foundry-relay/v1/push', {
+        worldId: WORLD,
+        combatId: 'combat1',
+        name: 'Ambush',
+        combatants: [
+          {
+            kind: 'character',
+            actorId: 'pcactor1',
+            name: 'Val',
+            initiative: 12,
+            actor: {
+              _id: 'pcactor1',
+              name: 'Val',
+              type: 'character',
+              items: [{ name: 'Longsword', type: 'weapon' }],
+              system: { details: { biography: { value: 'secret' } } },
+              flags: { pf2e: { rulesSelections: { a: 1 } }, other: { note: 'nope' } },
+            },
+          },
+          {
+            kind: 'creature',
+            name: 'Goblin Warrior',
+            slug: 'goblin-warrior',
+            disposition: -1,
+            items: [{ name: 'Dogslicer' }],
+            system: { attributes: { ac: { value: 16 } } },
+          },
+        ],
+      }, { 'x-wgi-relay-session': token });
+      const inbox = await waiting;
+      assert.equal(inbox.status, 200);
+      assert.equal(inbox.json.type, 'combat');
+      assert.equal(inbox.json.combat.name, 'Ambush');
+      assert.equal(inbox.json.combat.combatants[0].actor.system.details.biography, undefined);
+      assert.equal(inbox.json.combat.combatants[0].actor.flags.pf2e.rulesSelections.a, 1);
+      assert.equal(inbox.json.combat.combatants[0].actor.flags.other, undefined);
+      assert.equal(inbox.json.combat.combatants[1].items, undefined);
+      assert.equal(inbox.json.combat.combatants[1].system, undefined);
+      assert.equal(inbox.json.combat.combatants[1].name, 'Goblin Warrior');
+      const done = await post(base, '/foundry-relay/v1/inbox-result', {
+        code: CODE,
+        origin: ORIGIN,
+        requestId: inbox.json.requestId,
+        ok: true,
+        encounterId: 44,
+        message: 'Created Ambush.',
+      });
+      assert.equal(done.status, 200);
+      const result = await pushed;
+      assert.equal(result.status, 200);
+      assert.equal(result.json.ok, true);
+      assert.equal(result.json.encounterId, 44);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('rejects a combat push with no session, a mismatched actor, or a failed write', async () => {
+    const { server, base } = await listen(createFoundryRelay());
+    try {
+      assert.equal((await post(base, '/foundry-relay/v1/push', { combatId: 'combat1', worldId: WORLD, combatants: [] })).status, 401);
+      const joined = await connect(base);
+      const token = joined.json.session;
+      const badActor = await post(base, '/foundry-relay/v1/push', {
+        worldId: WORLD,
+        combatId: 'combat1',
+        combatants: [{ kind: 'character', actorId: 'pcactor1', name: 'Val', actor: { _id: 'someoneelse', name: 'Val' } }],
+      }, { 'x-wgi-relay-session': token });
+      assert.equal(badActor.status, 400);
+      const waiting = post(base, '/foundry-relay/v1/inbox', { code: CODE, origin: ORIGIN });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      const pushed = post(base, '/foundry-relay/v1/push', {
+        worldId: WORLD,
+        combatId: 'combat2',
+        name: 'Trap',
+        combatants: [{ kind: 'hazard', name: 'Hidden Pit', disposition: -1, system: { details: { disable: 'secret' } } }],
+      }, { 'x-wgi-relay-session': token });
+      const inbox = await waiting;
+      assert.equal(inbox.json.combat.combatants[0].kind, 'hazard');
+      assert.equal(inbox.json.combat.combatants[0].system, undefined);
+      await post(base, '/foundry-relay/v1/inbox-result', {
+        code: CODE,
+        origin: ORIGIN,
+        requestId: inbox.json.requestId,
+        ok: false,
+        message: 'Could not create the encounter.',
+      });
+      const result = await pushed;
+      assert.equal(result.status, 200);
+      assert.equal(result.json.ok, false);
+      assert.equal(result.json.message, 'Could not create the encounter.');
+      assert.equal((await post(base, '/foundry-relay/v1/inbox-result', {
+        code: CODE, origin: ORIGIN, requestId: inbox.json.requestId, ok: true,
+      })).status, 409);
+    } finally {
+      server.close();
+    }
+  });
 });

@@ -1,7 +1,7 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { showNotification } from '@mantine/notifications';
 import { Activity, AlignLeft, ArrowLeft, ArrowUpDown, BookOpen, Calculator, Check, ChevronDown, ChevronRight, ChevronUp, Copy, Crosshair, Crown, Download, Eraser, Eye, EyeOff, ExternalLink, Folder, FolderDown, FolderOpen, Footprints, GripVertical, HeartPulse, History, Image as ImageIcon, KeyRound, ListChecks, LogOut, Maximize2, Menu, Minimize2, Package, PanelLeft, PanelRight, Pencil, Plus, RotateCcw, Settings, Shield, Skull, Sparkles, Swords, Trash2, TriangleAlert, Upload, User, UserMinus, UserPlus, UserRound, UsersRound, WandSparkles, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { initiativeRollBatch, type AmbaChallengeTable, type Campaign, type Character, type Combatant, type Condition, type Creature, type DiceCheckResult, type DiceRollLog, type DiceRollLogEntry, type DiceRollSide, type DiceRollState, type Encounter, type Hazard, type InitiativeRoundLog, type InitiativeRoundLogEntry, type LivingEntity } from '@schemas/content';
@@ -75,6 +75,9 @@ import { ConfirmDialog, SettingsSurface } from './phase1-campaign-settings';
 import { orderEncounters, Phase1CampaignHome, Phase1CreatureStatWindow, Phase1PcStatWindow } from './phase1-campaign-home';
 import { Phase1PcStatBlocksModal } from './phase1-pc-stat-blocks';
 import { CAMPAIGN_SLOT_CAP, CHARACTER_SLOT_CAP, GUIDE_BLUE } from '@constants/data';
+import { applyFoundryCombatPush } from '@import/foundry/combat-push-apply';
+import type { FoundryPushCombat } from '@import/foundry/combat-push';
+import { foundryRelayInbox, foundryRelayInboxResult, foundryRelayUrl, readFoundryRelayLink, writeFoundryRelayLink } from '@import/foundry/single-pc';
 import { PATREON_URL } from '@constants/urls';
 import { getCachedPublicUser, getPublicUser } from '@auth/user-manager';
 import { hasPatreonAccess } from '@utils/patreon';
@@ -1908,10 +1911,88 @@ function standaloneEncounterPayload(name: string): Encounter {
   };
 }
 
+function FoundryPushListener({ userId, onPushed }: { userId: string; onPushed: (encounterId: number) => void }) {
+  const [link, setLink] = useState(() => readFoundryRelayLink());
+  const [origin, setOrigin] = useState(link?.origin ?? 'http://localhost:30000');
+  const [code, setCode] = useState(link?.code ?? '');
+  const [status, setStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    const stored = readFoundryRelayLink();
+    if (!stored) return;
+    const controller = new AbortController();
+    let stopped = false;
+    const listen = async () => {
+      while (!stopped && !controller.signal.aborted) {
+        try {
+          const job = await foundryRelayInbox<{ type?: string; requestId?: string; combat?: FoundryPushCombat }>(
+            foundryRelayUrl(),
+            stored.origin,
+            stored.code,
+            controller.signal,
+          );
+          if (job.type !== 'combat' || !job.combat || !job.requestId) continue;
+          const characters = await phase1Request<Character[]>('find-character', { user_id: userId });
+          const encounters = await phase1Request<Encounter[]>('find-encounter', { user_id: userId });
+          const result = await applyFoundryCombatPush({
+            combat: job.combat,
+            origin: stored.origin,
+            characters: characters ?? [],
+            encounters: (encounters ?? []).filter((item) => item.campaign_id == null),
+          });
+          await foundryRelayInboxResult(foundryRelayUrl(), stored.origin, stored.code, {
+            requestId: job.requestId,
+            ok: true,
+            encounterId: result.encounter.id,
+            message: result.message,
+          });
+          setStatus(result.message);
+          if (result.encounter.id != null && result.encounter.id !== -1) onPushed(result.encounter.id);
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          setStatus(error instanceof Error ? error.message : 'Wanderer\'s Guide did not answer.');
+        }
+      }
+    };
+    void listen();
+    return () => {
+      stopped = true;
+      controller.abort();
+    };
+  }, [link, userId, onPushed]);
+
+  return (
+    <form
+      className='mb-6 flex flex-wrap items-end gap-3 border border-p1-border p-4 text-sm'
+      onSubmit={(event) => {
+        event.preventDefault();
+        writeFoundryRelayLink(origin, code);
+        setLink(readFoundryRelayLink());
+        setStatus('Listening for a Foundry combat push.');
+      }}
+    >
+      <label className='block'>
+        Foundry world
+        <input className='settings-input mt-1 h-9 w-64' value={origin} onChange={(event) => setOrigin(event.target.value)} />
+      </label>
+      <label className='block'>
+        Connection code
+        <input className='settings-input mt-1 h-9 w-48' type='password' value={code} onChange={(event) => setCode(event.target.value)} />
+      </label>
+      <button type='submit' className='toolbar-button'>Listen</button>
+      <p className='w-full text-xs text-p1-muted'>{status ?? (link ? 'Listening for a Foundry combat push.' : 'Set the same connection code as Wanderer\'s Guide Import in Foundry, then push a combat from the combat tracker.')}</p>
+    </form>
+  );
+}
+
 export function Phase1EncountersPage() {
   const session = useAuthSession();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const onPushed = useCallback((encounterId: number) => {
+    void queryClient.invalidateQueries({ queryKey: ['phase1-standalone-encounters'] });
+    navigate(`/phase1/encounters/${encounterId}`);
+  }, [navigate, queryClient]);
   const [creating, setCreating] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -1949,6 +2030,7 @@ export function Phase1EncountersPage() {
     <div className='min-h-screen max-w-full overflow-x-hidden bg-p1-page text-p1-text'>
       <WorkspaceHeader section='encounters' />
       <main className='mx-auto max-w-5xl px-6 py-10'>
+        <FoundryPushListener userId={session.user.id} onPushed={onPushed} />
         <div className='mb-8 flex items-end justify-between gap-6 border-b border-p1-border pb-6'>
           <div>
             <Eyebrow>Phase 1</Eyebrow>
