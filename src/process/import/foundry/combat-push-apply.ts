@@ -19,6 +19,7 @@ import {
   pickExactNamedRow,
   pushResultMessage,
   rosterFromPush,
+  type FoundryPushCharacter,
   type FoundryPushCombat,
   type FoundryPushCreature,
 } from './combat-push';
@@ -30,7 +31,7 @@ async function catalogRow<T extends { name?: string | null }>(name: string, type
 
 /** First push imports the actor. A later push only returns the existing character id. */
 export async function characterIdForPush(
-  row: { actorId: string; name: string; actor: Record<string, unknown>; hp?: number },
+  row: FoundryPushCharacter,
   worldId: string,
   characters: Character[],
   accessToken: string | undefined,
@@ -81,7 +82,7 @@ export async function applyFoundryCombatPush(input: {
   characters: Character[];
   encounters: Encounter[];
   accessToken?: string;
-}): Promise<{ encounter: Encounter; created: boolean; message: string }> {
+}): Promise<{ encounter: Encounter; created: boolean; message: string; linkedActorIds: string[] }> {
   const characterIds = new Map<string, number>();
   const creatures = new Map<string, Creature | null>();
   const hazards = new Map<string, Hazard | null>();

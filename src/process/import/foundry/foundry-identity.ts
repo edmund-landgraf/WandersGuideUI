@@ -7,6 +7,7 @@ import type { Ancestry, Background, Character, Class } from '@schemas/content';
 export type FoundryIdentitySlot = 'ancestry' | 'background' | 'class';
 
 type FoundryItem = {
+  _id?: unknown;
   type?: unknown;
   name?: unknown;
   system?: { slug?: unknown };

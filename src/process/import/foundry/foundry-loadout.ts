@@ -102,6 +102,7 @@ function customInventoryItem(foundry: FoundryGearItem): InventoryItem {
       craft_requirements: null,
       usage: null,
       meta_data: {
+        bulk: {},
         ...(quantity != null && quantity > 1 ? { quantity } : {}),
         foundry: { type: String(foundry.type ?? 'equipment'), catalog: 'custom' },
       },

@@ -210,7 +210,7 @@ export function matchUnfilledSelects(prefix: string, results: OperationResult[] 
     const nested = result.result?.results;
     if (!nested?.length) continue;
     const selectionUUID = result.selection.id ?? '';
-    const resultUUID = result.result.source._select_uuid ?? '';
+    const resultUUID = result.result?.source?._select_uuid ?? '';
     fills.push(...matchUnfilledSelects(`${prefix}_${selectionUUID}_${resultUUID}`, nested, picks));
   }
   return fills;
@@ -225,7 +225,7 @@ function collectSelectionPaths(prefix: string, results: OperationResult[] | unde
     const nested = result.result.results;
     if (!nested?.length) continue;
     const selectionUUID = result.selection.id ?? '';
-    const resultUUID = result.result.source._select_uuid ?? '';
+    const resultUUID = result.result?.source?._select_uuid ?? '';
     collectSelectionPaths(`${prefix}_${selectionUUID}_${resultUUID}`, nested, into);
   }
 }
