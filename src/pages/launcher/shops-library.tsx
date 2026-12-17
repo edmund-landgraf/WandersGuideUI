@@ -15,7 +15,7 @@ export function ShopsLibrary({ embedded = false }: { embedded?: boolean }) {
   const [folderName, setFolderName] = useState('');
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -32,8 +32,16 @@ export function ShopsLibrary({ embedded = false }: { embedded?: boolean }) {
     void reload().catch((cause: unknown) => {
       console.error('[wgui shops] library list failed', cause);
       setError(cause instanceof Error ? cause.message : 'Could not load shops.');
-    });
+    }).finally(() => setBusy(false));
   }, []);
+
+  useEffect(() => {
+    const previousCursor = document.body.style.cursor;
+    document.body.style.cursor = busy ? 'wait' : previousCursor;
+    return () => {
+      document.body.style.cursor = previousCursor;
+    };
+  }, [busy]);
 
   const folders = rows.filter((row) => row.kind === 'folder');
   const shops = rows.filter((row) => row.kind === 'entry');
@@ -132,7 +140,7 @@ export function ShopsLibrary({ embedded = false }: { embedded?: boolean }) {
             )}
             {error && <p className='text-sm text-red-300'>{error}</p>}
             {note && <p className='text-sm text-muted-foreground'>{note}</p>}
-            <div className='overflow-hidden rounded-xl bg-white/5 ring-1 ring-white/20'>
+            <div className='overflow-hidden rounded-xl bg-white/5 ring-1 ring-white/20' aria-busy={busy}>
               <div className='flex flex-wrap items-center gap-1 border-b border-white/10 px-3 pt-3' role='tablist' aria-label='Saved library'>
                 <button className={libraryTabClass(libraryTab === 'folders')} type='button' role='tab' aria-selected={libraryTab === 'folders'} onClick={() => setLibraryTab('folders')}>
                   Folders
