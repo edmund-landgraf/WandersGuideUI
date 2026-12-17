@@ -385,6 +385,42 @@ export function createFoundryRelay({ allowOrigins = [], log = () => {} } = {}) {
     return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
   }
 
+  function normalizeCombatState(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const conditions = [];
+    if (Array.isArray(value.conditions)) {
+      for (const row of value.conditions.slice(0, 40)) {
+        const name = typeof row?.name === 'string' ? row.name.trim().slice(0, 80) : '';
+        if (!name) continue;
+        const badge = finiteNumber(row.value);
+        conditions.push({ name, ...(badge !== undefined ? { value: badge } : {}) });
+      }
+    }
+    const spellSlots = [];
+    if (Array.isArray(value.spellSlots)) {
+      for (const row of value.spellSlots.slice(0, 40)) {
+        const source = typeof row?.source === 'string' ? row.source.trim().slice(0, 80) : '';
+        const rank = finiteNumber(row?.rank);
+        const max = finiteNumber(row?.max);
+        const remaining = finiteNumber(row?.value);
+        if (!source || rank === undefined || max === undefined || remaining === undefined) continue;
+        spellSlots.push({ source, rank, max, value: remaining });
+      }
+    }
+    const hp = finiteNumber(value.hp);
+    const hpTemp = finiteNumber(value.hpTemp);
+    const heroPoints = finiteNumber(value.heroPoints);
+    const focus = finiteNumber(value.focus);
+    return {
+      ...(hp !== undefined ? { hp } : {}),
+      ...(hpTemp !== undefined ? { hpTemp } : {}),
+      ...(heroPoints !== undefined ? { heroPoints } : {}),
+      ...(focus !== undefined ? { focus } : {}),
+      conditions,
+      spellSlots,
+    };
+  }
+
   function normalizePush(body, worldId) {
     if (!body || typeof body !== 'object') return null;
     const combatId = typeof body.combatId === 'string' && ID_TEXT.test(body.combatId) ? body.combatId : '';
@@ -399,15 +435,17 @@ export function createFoundryRelay({ allowOrigins = [], log = () => {} } = {}) {
       const hpMax = finiteNumber(row.hpMax);
       if (row.kind === 'character') {
         const actorId = typeof row.actorId === 'string' && ID_TEXT.test(row.actorId) ? row.actorId : '';
-        const actor = scrubActor(row.actor, actorId);
-        if (!actorId || !actor) return null;
+        const actor = row.actor ? scrubActor(row.actor, actorId) : null;
+        const combat = normalizeCombatState(row.combat);
+        if (!actorId || (!actor && !combat)) return null;
         combatants.push({
           kind: 'character',
           actorId,
           name: typeof row.name === 'string' ? row.name.slice(0, 200) : '',
           ...(initiative !== undefined ? { initiative } : {}),
           ...(hp !== undefined ? { hp } : {}),
-          actor,
+          ...(combat ? { combat } : {}),
+          ...(actor ? { actor } : {}),
         });
         continue;
       }
@@ -498,6 +536,7 @@ export function createFoundryRelay({ allowOrigins = [], log = () => {} } = {}) {
       ok: result.ok === true,
       ...(typeof result.encounterId === 'number' ? { encounterId: result.encounterId } : {}),
       ...(typeof result.message === 'string' ? { message: result.message.slice(0, 400) } : {}),
+      ...(Array.isArray(result.linkedActorIds) ? { linkedActorIds: result.linkedActorIds.filter((id) => typeof id === 'string' && ID_TEXT.test(id)).slice(0, 40) } : {}),
     }, req);
   }
 
@@ -562,6 +601,7 @@ export function createFoundryRelay({ allowOrigins = [], log = () => {} } = {}) {
       ok: body.ok === true,
       encounterId: typeof body.encounterId === 'number' ? body.encounterId : undefined,
       message: typeof body.message === 'string' ? body.message : '',
+      linkedActorIds: Array.isArray(body.linkedActorIds) ? body.linkedActorIds.filter((id) => typeof id === 'string' && ID_TEXT.test(id)).slice(0, 40) : [],
     });
     touch(session);
     send(res, 200, { ok: true }, req);

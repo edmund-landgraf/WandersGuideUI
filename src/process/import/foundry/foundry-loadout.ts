@@ -4,6 +4,7 @@ import { reverseRowForItem, type FoundryReverseLookup } from './foundry-reverse'
 import { getConditionByName } from '@conditions/condition-handler';
 import type { Character, Condition, InventoryItem, Item } from '@schemas/content';
 import { foundryActorItems, pickFoundryCatalogRow } from './foundry-identity';
+import { buildFoundrySpellBook } from './foundry-spells';
 
 const GEAR_TYPES = new Set(['weapon', 'armor', 'shield', 'equipment', 'consumable', 'backpack', 'treasure', 'ammo', 'kit']);
 
@@ -57,6 +58,65 @@ function isEquipped(item: FoundryGearItem): boolean {
   return carry === 'worn' || carry === 'held' || carry === 'stowed';
 }
 
+function coinAmount(raw: unknown): number {
+  const value = raw && typeof raw === 'object' && 'value' in raw ? (raw as { value?: unknown }).value : raw;
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
+}
+
+export function readFoundryCoins(actor: Record<string, unknown>): { cp: number; sp: number; gp: number; pp: number } {
+  const currency = (actor.system as { currency?: Record<string, unknown> } | undefined)?.currency ?? {};
+  return {
+    cp: coinAmount(currency.cp),
+    sp: coinAmount(currency.sp),
+    gp: coinAmount(currency.gp),
+    pp: coinAmount(currency.pp),
+  };
+}
+
+function isWorldGear(row: FoundryGearItem & { foundrySource?: unknown }): boolean {
+  return row.foundrySource === 'world';
+}
+
+let customItemIds = -1;
+
+function customInventoryItem(foundry: FoundryGearItem): InventoryItem {
+  const name = typeof foundry.name === 'string' ? foundry.name.trim() : 'Custom item';
+  const quantity = readQuantity(foundry);
+  const id = customItemIds;
+  customItemIds -= 1;
+  return {
+    id: crypto.randomUUID(),
+    item: {
+      id,
+      created_at: '',
+      name,
+      price: null,
+      bulk: null,
+      level: 0,
+      rarity: 'COMMON',
+      traits: null,
+      description: '',
+      group: 'FOUNDRY',
+      hands: null,
+      size: 'MEDIUM',
+      craft_requirements: null,
+      usage: null,
+      meta_data: {
+        ...(quantity != null && quantity > 1 ? { quantity } : {}),
+        foundry: { type: String(foundry.type ?? 'equipment'), catalog: 'custom' },
+      },
+      operations: null,
+      content_source_id: 0,
+      version: '',
+    },
+    is_formula: false,
+    is_equipped: isEquipped(foundry),
+    is_invested: foundry.system?.equipped?.invested === true,
+    is_implanted: false,
+    container_contents: [],
+  };
+}
+
 function cloneInventoryItem(catalog: Item, foundry: FoundryGearItem): InventoryItem {
   const item = structuredClone(catalog);
   const quantity = readQuantity(foundry);
@@ -81,6 +141,9 @@ export type FoundryLoadoutSeed = {
   matchedItems: string[];
   unresolvedItems: { name: string; reason: string }[];
   featLabels: string[];
+  spells?: NonNullable<Character['spells']>;
+  matchedSpells: string[];
+  unresolvedSpells: { name: string; reason: string }[];
 };
 
 export async function buildFoundryLoadoutSeed(
@@ -130,6 +193,9 @@ export async function buildFoundryLoadoutSeed(
     if (exact) {
       resolved.set(id, { foundry: row, catalog: exact });
       if (!matchedItems.includes(name)) matchedItems.push(name);
+    } else if (isWorldGear(row)) {
+      resolved.set(id, { foundry: row, catalog: customInventoryItem(row).item });
+      if (!matchedItems.includes(name)) matchedItems.push(name);
     } else {
       unresolvedItems.push({ name, reason: `"${name}" is not in your enabled books` });
     }
@@ -173,11 +239,24 @@ export async function buildFoundryLoadoutSeed(
     .map((row) => (typeof row.name === 'string' ? row.name.trim() : ''))
     .filter(Boolean);
 
-  const inventory = matchedItems.length
-    ? { coins: { cp: 0, sp: 0, gp: 0, pp: 0 }, items: roots }
+  const coins = readFoundryCoins(actor);
+  const hasCoins = coins.cp + coins.sp + coins.gp + coins.pp > 0;
+  const inventory = roots.length || hasCoins
+    ? { coins, items: roots }
     : undefined;
 
-  return { inventory, conditions: conditions.length ? conditions : undefined, matchedItems, unresolvedItems, featLabels };
+  const spellBook = await buildFoundrySpellBook(actor, contentSources, reverse);
+
+  return {
+    inventory,
+    conditions: conditions.length ? conditions : undefined,
+    matchedItems,
+    unresolvedItems,
+    featLabels,
+    spells: spellBook.spells,
+    matchedSpells: spellBook.matched,
+    unresolvedSpells: spellBook.unresolved,
+  };
 }
 
 export function foundryLoadoutSummary(seed: FoundryLoadoutSeed): string {
@@ -186,10 +265,16 @@ export function foundryLoadoutSummary(seed: FoundryLoadoutSeed): string {
     parts.push(`Gear: ${seed.matchedItems.length} item${seed.matchedItems.length === 1 ? '' : 's'} matched (${seed.matchedItems.slice(0, 6).join(', ')}${seed.matchedItems.length > 6 ? '…' : ''}).`);
   }
   if (seed.featLabels.length) {
-    parts.push(`${seed.featLabels.length} Foundry feats will be applied to builder slots when those options exist in your books.`);
+    parts.push(`${seed.featLabels.length} Foundry feats will fill open builder slots or replace a slot that holds a different option.`);
   }
   if (seed.unresolvedItems.length) {
     parts.push(`Unresolved gear: ${seed.unresolvedItems.slice(0, 4).map((row) => row.name).join(', ')}${seed.unresolvedItems.length > 4 ? '…' : ''}.`);
+  }
+  if (seed.matchedSpells.length) {
+    parts.push(`Spells: ${seed.matchedSpells.length} written (${seed.matchedSpells.slice(0, 6).join(', ')}${seed.matchedSpells.length > 6 ? '…' : ''}).`);
+  }
+  if (seed.unresolvedSpells.length) {
+    parts.push(`Unresolved spells: ${seed.unresolvedSpells.slice(0, 4).map((row) => row.name).join(', ')}${seed.unresolvedSpells.length > 4 ? '…' : ''}.`);
   }
   if (seed.conditions?.length) {
     parts.push(`Conditions copied: ${seed.conditions.map((row: Condition) => row.name).join(', ')}.`);
@@ -204,6 +289,7 @@ export function mergeLoadoutIntoUpdatePatch(
   if (!loadout) return patch;
   const next = { ...patch };
   if (loadout.inventory) next.inventory = loadout.inventory;
+  if (loadout.spells) next.spells = loadout.spells;
   if (loadout.conditions?.length) {
     const prevDetails = next.details && typeof next.details === 'object' ? (next.details as Record<string, unknown>) : {};
     next.details = { ...prevDetails, conditions: loadout.conditions };

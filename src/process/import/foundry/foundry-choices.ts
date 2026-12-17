@@ -116,29 +116,27 @@ function optionLabel(option: { name?: unknown; variable?: unknown }) {
   return typeof option.name === 'string' ? option.name.trim() : '';
 }
 
-export function takeMatchingOption(
-  options: Array<{ name?: unknown; variable?: unknown; _select_uuid?: unknown; id?: unknown }>,
-  picks: FoundryChoicePick[],
-) {
+type SelectOption = { name?: unknown; variable?: unknown; _select_uuid?: unknown; id?: unknown };
+
+function pickMatchesOption(pick: FoundryChoicePick, option: SelectOption) {
+  const label = optionLabel(option);
+  const variable = typeof option.variable === 'string' ? option.variable : '';
+  const uuid = typeof option._select_uuid === 'string' ? option._select_uuid : String(option.id ?? '');
+  const optionId = option.id != null ? String(option.id) : '';
+  if (pick.id && (pick.id === uuid || (optionId && pick.id === optionId))) return true;
+  if (pick.kind === 'block' || pick.kind === 'custom' || pick.kind === 'language') return namesEqual(pick.name, label);
+  if (pick.kind === 'skill' || pick.kind === 'ability') {
+    return (pick.variable && pick.variable === variable) || namesEqual(pick.name, label);
+  }
+  return false;
+}
+
+export function takeMatchingOption(options: SelectOption[], picks: FoundryChoicePick[]) {
   for (const option of options) {
     const label = optionLabel(option);
-    const variable = typeof option.variable === 'string' ? option.variable : '';
     const uuid = typeof option._select_uuid === 'string' ? option._select_uuid : String(option.id ?? '');
     if (!uuid) continue;
-    const optionId = option.id != null ? String(option.id) : '';
-    const index = picks.findIndex((pick) => {
-      if (pick.id && (pick.id === uuid || (optionId && pick.id === optionId))) return true;
-      if (pick.kind === 'block' || pick.kind === 'custom' || pick.kind === 'language') {
-        return namesEqual(pick.name, label);
-      }
-      if (pick.kind === 'skill') {
-        return (pick.variable && pick.variable === variable) || namesEqual(pick.name, label);
-      }
-      if (pick.kind === 'ability') {
-        return (pick.variable && pick.variable === variable) || namesEqual(pick.name, label);
-      }
-      return false;
-    });
+    const index = picks.findIndex((pick) => pickMatchesOption(pick, option));
     if (index < 0) continue;
     const [pick] = picks.splice(index, 1);
     return { uuid, label: label || pick.name };
@@ -193,12 +191,23 @@ export function matchUnfilledSelects(prefix: string, results: OperationResult[] 
   for (const result of results ?? []) {
     if (!result?.selection) continue;
     const path = `${prefix}_${result.selection.id}`;
-    if (!result.result?.source) {
+    const source = result.result?.source as SelectOption | undefined;
+    if (!source) {
       const match = takeMatchingOption(result.selection.options ?? [], picks);
       if (match) fills.push({ path, value: match.uuid, label: match.label });
       continue;
     }
-    const nested = result.result.results;
+    const held = picks.findIndex((pick) => pickMatchesOption(pick, source));
+    if (held >= 0) {
+      picks.splice(held, 1);
+    } else {
+      const match = takeMatchingOption(result.selection.options ?? [], picks);
+      if (match) {
+        fills.push({ path, value: match.uuid, label: match.label });
+        continue;
+      }
+    }
+    const nested = result.result?.results;
     if (!nested?.length) continue;
     const selectionUUID = result.selection.id ?? '';
     const resultUUID = result.result.source._select_uuid ?? '';

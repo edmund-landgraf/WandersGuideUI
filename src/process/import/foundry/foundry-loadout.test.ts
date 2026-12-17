@@ -15,6 +15,7 @@ vi.mock('@content/content-store', () => ({
       ],
       Backpack: [{ id: 2, name: 'Backpack', content_source_id: 1 }],
       Rope: [{ id: 3, name: 'Rope', content_source_id: 1 }],
+      'Magic Missile': [{ id: 40, name: 'Magic Missile', content_source_id: 1 }],
     };
     return (table[name] ?? []).map((row) => ({ ...row, meta_data: {} }));
   }),
@@ -51,5 +52,33 @@ describe('buildFoundryLoadoutSeed', () => {
     }, undefined, reverse);
     expect(seed.matchedItems).toEqual(['Sling Bullets']);
     expect(seed.unresolvedItems).toEqual([]);
+  });
+
+  it('keeps coins and world gear, and writes a known spell', async () => {
+    const seed = await buildFoundryLoadoutSeed({
+      system: { currency: { cp: { value: 8 }, gp: 12 }, resources: { focus: { value: 1 } } },
+      items: [
+        { _id: 'home', type: 'weapon', name: 'Heirloom Blade', foundrySource: 'world' },
+        { _id: 'miss', type: 'weapon', name: 'Unknown Sword', foundrySource: 'compendium' },
+        {
+          _id: 'entry',
+          type: 'spellcastingEntry',
+          name: 'Arcane Spells',
+          system: { prepared: { value: 'spontaneous' }, tradition: { value: 'arcane' } },
+        },
+        {
+          _id: 'missile',
+          type: 'spell',
+          name: 'Magic Missile',
+          system: { slug: 'magic-missile', rank: { value: 1 }, location: { value: 'entry' } },
+        },
+      ],
+    });
+    expect(seed.inventory?.coins).toEqual({ cp: 8, sp: 0, gp: 12, pp: 0 });
+    expect(seed.inventory?.items.map((row) => row.item.name)).toEqual(['Heirloom Blade']);
+    expect(seed.unresolvedItems.map((row) => row.name)).toEqual(['Unknown Sword']);
+    expect(seed.spells?.list).toEqual([{ spell_id: 40, rank: 1, source: 'ARCANE_SPELLS' }]);
+    expect(seed.spells?.focus_point_current).toBe(1);
+    expect(seed.matchedSpells).toEqual(['Magic Missile']);
   });
 });

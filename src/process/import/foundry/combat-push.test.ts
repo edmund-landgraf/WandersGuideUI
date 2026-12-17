@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Creature } from '@schemas/content';
-import { foundryEncounterMeta, foundryPushAlly, linkedFoundryEncounter, pickExactNamedRow, pushResultMessage, rosterFromPush, type FoundryPushCombat } from './combat-push';
+import { combatUpdateForCharacter, foundryEncounterMeta, foundryPushAlly, linkedFoundryEncounter, pickExactNamedRow, pushResultMessage, rosterFromPush, type FoundryPushCombat } from './combat-push';
 
 const combat: FoundryPushCombat = {
   combatId: 'combat1',
@@ -76,5 +76,38 @@ describe('foundry combat push roster', () => {
     const row = { id: 4, campaign_id: null, meta_data: { foundry: { worldId: 'world-a', combatId: 'combat1' } } };
     expect(linkedFoundryEncounter([row, { id: 5, campaign_id: 1, meta_data: row.meta_data }], 'world-a', 'combat1')).toBe(row);
     expect(linkedFoundryEncounter([row], 'world-a', 'other')).toBeUndefined();
+  });
+
+  it('updates hit points, conditions, and spent slots without touching level', () => {
+    const patch = combatUpdateForCharacter({
+      id: 9,
+      level: 5,
+      details: { image_url: 'keep' },
+      spells: {
+        slots: [
+          { rank: 1, source: 'Arcane', exhausted: false },
+          { rank: 1, source: 'Arcane', exhausted: false },
+        ],
+        list: [],
+        focus_point_current: 2,
+        innate_casts: [],
+      },
+    } as never, {
+      hp: 8,
+      hpTemp: 2,
+      heroPoints: 1,
+      focus: 0,
+      conditions: [{ name: 'Frightened', value: 1 }],
+      spellSlots: [{ source: 'Arcane', rank: 1, max: 2, value: 1 }],
+    });
+    expect(patch).toMatchObject({
+      hp_current: 8,
+      hp_temp: 2,
+      hero_points: 1,
+      details: { image_url: 'keep', conditions: [{ name: 'Frightened', value: 1 }] },
+    });
+    expect(patch?.spells?.slots.map((slot) => slot.exhausted)).toEqual([true, false]);
+    expect(patch?.spells?.focus_point_current).toBe(0);
+    expect(patch).not.toHaveProperty('level');
   });
 });

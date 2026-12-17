@@ -1945,6 +1945,7 @@ function FoundryPushListener({ userId, onPushed }: { userId: string; onPushed: (
             ok: true,
             encounterId: result.encounter.id,
             message: result.message,
+            linkedActorIds: result.linkedActorIds,
           });
           setStatus(result.message);
           if (result.encounter.id != null && result.encounter.id !== -1) onPushed(result.encounter.id);

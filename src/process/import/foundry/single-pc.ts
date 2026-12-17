@@ -229,7 +229,7 @@ export function foundryRelayInboxResult(
   relayUrl: string,
   origin: string,
   code: string,
-  body: { requestId: string; ok: boolean; encounterId?: number; message?: string },
+  body: { requestId: string; ok: boolean; encounterId?: number; message?: string; linkedActorIds?: string[] },
 ): Promise<{ ok?: boolean }> {
   return relayPost(relayUrl, RELAY_INBOX_RESULT, {
     origin: normalizeFoundryWorldAddress(origin),

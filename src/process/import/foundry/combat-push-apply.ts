@@ -13,6 +13,7 @@ import { fillFoundryBuilderChoices } from './foundry-choices';
 import { loadFoundryReverseLookup } from './foundry-reverse';
 import { findImportedCharacter, foundryMeta, planImportWrite, planSinglePc } from './single-pc';
 import {
+  combatUpdateForCharacter,
   foundryEncounterMeta,
   linkedFoundryEncounter,
   pickExactNamedRow,
@@ -35,7 +36,12 @@ export async function characterIdForPush(
   accessToken: string | undefined,
 ): Promise<number | null> {
   const existing = findImportedCharacter(characters, worldId, row.actorId);
-  if (existing?.id != null) return existing.id;
+  if (existing?.id != null) {
+    const patch = combatUpdateForCharacter(existing, row.combat);
+    if (patch) await phase1Request('update-character', { id: existing.id, ...patch }, accessToken);
+    return existing.id;
+  }
+  if (!row.actor) return null;
   const plan = planSinglePc(row.actor, worldId);
   const decision = planImportWrite(plan, undefined);
   if (decision.action !== 'create') return null;
@@ -121,5 +127,6 @@ export async function applyFoundryCombatPush(input: {
     encounter,
     created: !previous,
     message: pushResultMessage(input.combat.name || 'Encounter', !previous, roster.skipped),
+    linkedActorIds: [...characterIds.keys()],
   };
 }

@@ -65,6 +65,43 @@ describe('foundry builder choices', () => {
     expect(fills).toEqual([{ path: 'class-feature-12_feat-op', value: '901', label: 'Nimble Dodge' }]);
   });
 
+  it('replaces a filled feat slot when Foundry holds a different option', () => {
+    const picks = collectFoundryChoicePicks({
+      items: [{ type: 'feat', name: 'Nimble Dodge' }],
+    });
+    const fills = matchUnfilledSelects('class-feature-12', [
+      {
+        selection: {
+          id: 'feat-op',
+          options: [
+            { _select_uuid: '1', name: 'Twin Feint' },
+            { _select_uuid: '2', name: 'Nimble Dodge' },
+          ],
+        },
+        result: { source: { _select_uuid: '1', name: 'Twin Feint' } },
+      },
+    ], picks);
+    expect(fills).toEqual([{ path: 'class-feature-12_feat-op', value: '2', label: 'Nimble Dodge' }]);
+  });
+
+  it('keeps a filled skill slot that already matches Foundry', () => {
+    const picks = collectFoundryChoicePicks({
+      system: { skills: { stealth: { rank: 1 } } },
+      items: [],
+    });
+    const fills = matchUnfilledSelects('background-1', [
+      {
+        selection: {
+          id: 'skill-op',
+          options: [{ _select_uuid: 'st', name: 'Stealth', variable: 'SKILL_STEALTH' }],
+        },
+        result: { source: { _select_uuid: 'st', name: 'Stealth', variable: 'SKILL_STEALTH' }, results: [] },
+      },
+    ], picks);
+    expect(fills).toEqual([]);
+    expect(picks.find((row) => row.name === 'Stealth')).toBeUndefined();
+  });
+
   it('drops a child selection when its upstream node closes', () => {
     const live = new Set(['class-feature-1_racket', 'class-feature-1_racket_thief_feat']);
     expect(pruneClosedSelections({

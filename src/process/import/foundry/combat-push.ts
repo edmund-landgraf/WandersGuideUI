@@ -2,13 +2,23 @@ import type { Character, Combatant, Creature, Encounter, Hazard } from '@schemas
 import { createHazardCombatant, updateHazardHp } from '@utils/encounter-hazard';
 import { findImportedCharacter } from './single-pc';
 
+export type FoundryCombatState = {
+  hp?: number;
+  hpTemp?: number;
+  heroPoints?: number;
+  focus?: number;
+  conditions: { name: string; value?: number }[];
+  spellSlots: { source: string; rank: number; max: number; value: number }[];
+};
+
 export type FoundryPushCharacter = {
   kind: 'character';
   actorId: string;
   name: string;
   initiative?: number;
   hp?: number;
-  actor: Record<string, unknown>;
+  actor?: Record<string, unknown>;
+  combat?: FoundryCombatState;
 };
 
 export type FoundryPushCreature = {
@@ -136,6 +146,43 @@ export function rosterFromPush(input: {
     }
   }
   return { list, skipped };
+}
+
+/** Later pushes update the fight, not level, abilities, or background. Spell slots already on the sheet are marked spent. */
+export function combatUpdateForCharacter(character: Character, combat: FoundryCombatState | undefined): Partial<Character> | null {
+  if (!combat) return null;
+  const patch: Partial<Character> = {};
+  if (combat.hp != null) patch.hp_current = combat.hp;
+  if (combat.hpTemp != null) patch.hp_temp = combat.hpTemp;
+  if (combat.heroPoints != null) patch.hero_points = combat.heroPoints;
+  patch.details = {
+    ...(character.details ?? {}),
+    conditions: combat.conditions.map((row) => ({
+      name: row.name,
+      description: '',
+      ...(row.value != null ? { value: row.value } : {}),
+      for_object: false,
+      for_creature: true,
+    })),
+  };
+  if (character.spells) {
+    const spent = new Map<string, number>();
+    for (const slot of combat.spellSlots) spent.set(`${slot.source}:${slot.rank}`, Math.max(0, slot.max - slot.value));
+    const focus = combat.focus != null ? combat.focus : character.spells.focus_point_current;
+    const seen = new Map<string, number>();
+    patch.spells = {
+      ...character.spells,
+      focus_point_current: focus,
+      slots: character.spells.slots.map((slot) => {
+        const key = `${slot.source}:${slot.rank}`;
+        const used = seen.get(key) ?? 0;
+        const exhausted = used < (spent.get(key) ?? 0);
+        seen.set(key, used + 1);
+        return { ...slot, exhausted };
+      }),
+    };
+  }
+  return patch;
 }
 
 export function pushResultMessage(name: string, created: boolean, skipped: PushSkip[]): string {
