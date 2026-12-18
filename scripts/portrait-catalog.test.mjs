@@ -34,3 +34,27 @@ test('an unsupported file fails the walk', () => {
   assert.throws(() => walkPortraitDirectory(root), /Unsupported portrait file: notes\.txt/);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('each supported extension is included, case-insensitively', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'portraits-'));
+  for (const name of ['a.jpg', 'b.jpeg', 'c.png', 'd.webp', 'e.JPG', 'f.PNG']) {
+    fs.writeFileSync(path.join(root, name), 'x');
+  }
+  const urls = walkPortraitDirectory(root).map((entry) => entry.url);
+  assert.deepEqual(urls, ['/portraits/a.jpg', '/portraits/b.jpeg', '/portraits/c.png', '/portraits/d.webp', '/portraits/e.JPG', '/portraits/f.PNG']);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('dotfiles are ignored', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'portraits-'));
+  fs.writeFileSync(path.join(root, '.DS_Store'), 'x');
+  fs.writeFileSync(path.join(root, '.gitkeep'), '');
+  fs.writeFileSync(path.join(root, 'ok.png'), 'x');
+  assert.deepEqual(walkPortraitDirectory(root).map((entry) => entry.url), ['/portraits/ok.png']);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('display names split hyphens and underscores', () => {
+  assert.equal(portraitDisplayName('ratfolk_scholar.jpeg'), 'Ratfolk Scholar');
+  assert.equal(portraitDisplayName('orc.PNG'), 'Orc');
+});

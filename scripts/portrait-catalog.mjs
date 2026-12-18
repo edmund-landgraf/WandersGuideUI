@@ -26,6 +26,7 @@ export function walkPortraitDirectory(root) {
     const entries = fs.readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
       const absolute = path.join(directory, entry.name);
+      if (entry.name.startsWith('.')) continue;
       if (entry.isDirectory()) {
         visit(absolute);
         continue;
