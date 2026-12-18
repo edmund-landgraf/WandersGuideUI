@@ -27,7 +27,7 @@ for (const [k, v] of Object.entries(ENV)) Deno.env.set(k, v);
 const FNS = [
   'admin-unlock',
   'admin-list-players',
-  'admin-list-characters',
+  'wgui-ext-admin-list-characters',
   'admin-get-player-characters',
   'admin-get-player-campaigns',
   'admin-get-character',
@@ -162,7 +162,7 @@ Deno.test('admin-unlock: signed-out caller is rejected', async () => {
 
 const lockedCalls: Array<[string, Record<string, unknown>]> = [
   ['admin-list-players', {}],
-  ['admin-list-characters', {}],
+  ['wgui-ext-admin-list-characters', {}],
   ['admin-get-player-characters', { user_id: PLAYER }],
   ['admin-get-player-campaigns', { user_id: PLAYER }],
   ['admin-get-character', { character_id: 10 }],
@@ -208,10 +208,12 @@ Deno.test('unlocked admin can list players, characters, campaigns, a character, 
   assertEquals(chars.status, 200, JSON.stringify(chars.json));
   assertEquals(chars.json.data[0].class, 'Fighter');
 
-  const roster = await call('admin-list-characters', { admin_unlock });
+  const roster = await call('wgui-ext-admin-list-characters', { admin_unlock });
   assertEquals(roster.status, 200, JSON.stringify(roster.json));
   assertEquals(roster.json.data[0].id, 10);
   assertEquals(roster.json.data[0].class_label, 'Fighter');
+  assertEquals(roster.json.data[0].level, 3);
+  assertEquals(roster.json.data[0].campaign_name, 'Camp');
   assertEquals(roster.json.data[0].owner_display_name, 'Player');
   assertEquals(roster.json.data[0].masked_email, 'p***@example.com');
 
@@ -220,11 +222,15 @@ Deno.test('unlocked admin can list players, characters, campaigns, a character, 
     name: 'Hero',
     ancestry: null,
     class_label: 'Fighter',
+    level: 3,
+    campaign_id: 5,
+    campaign_name: 'Camp',
+    image_url: null,
     user_id: PLAYER,
     owner_display_name: 'Player',
     masked_email: 'p***@example.com',
   }];
-  const rpcRoster = await call('admin-list-characters', { admin_unlock });
+  const rpcRoster = await call('wgui-ext-admin-list-characters', { admin_unlock });
   assertEquals(rpcRoster.status, 200, JSON.stringify(rpcRoster.json));
   assert(state.calls.some((c: any) => c.rpc === 'admin_character_list'));
 
@@ -319,7 +325,8 @@ Deno.test('compose copies every admin-* overlay directory and _wgui-ext into the
   assertMatch(compose, /ADMIN_PANEL_PASSWORD: \$\{ADMIN_PANEL_PASSWORD:-\}/);
   const dirs: string[] = [];
   for await (const e of Deno.readDir(overlay)) if (e.isDirectory && e.name.startsWith('admin-')) dirs.push(e.name);
-  assertEquals(dirs.sort(), ['admin-get-character', 'admin-get-player-campaigns', 'admin-get-player-characters', 'admin-list-characters', 'admin-list-players', 'admin-reveal-email', 'admin-unlock']);
+  assertEquals(dirs.sort(), ['admin-get-character', 'admin-get-player-campaigns', 'admin-get-player-characters', 'admin-list-players', 'admin-reveal-email', 'admin-unlock']);
+  assert((await Deno.stat(new URL('wgui-ext-admin-list-characters/index.ts', overlay))).isFile);
 });
 
 Deno.test('admin UI endpoint names all have an overlay directory', async () => {

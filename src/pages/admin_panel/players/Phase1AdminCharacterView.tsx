@@ -2,7 +2,6 @@ import { Eyebrow } from '@pages/phase1/phase1-entity-panels';
 import { WorkspaceHeader } from '@pages/phase1/Phase1Workspace';
 import { User } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
-import { AdminGate } from './AdminGate';
 import { useAdminCharacter } from './admin-api';
 
 /**
@@ -10,14 +9,6 @@ import { useAdminCharacter } from './admin-api';
  * No inputs, no mutations, and no imports from the sheet/builder, so nothing here can write.
  */
 export function Phase1AdminCharacterView() {
-  return (
-    <AdminGate>
-      <CharacterView />
-    </AdminGate>
-  );
-}
-
-function CharacterView() {
   const id = Number(useParams().characterId);
   const query = useAdminCharacter(id);
   const c = query.data?.character;

@@ -15,9 +15,16 @@ function rpcMissing(error: { message?: string; code?: string } | null): boolean 
   );
 }
 
+function rpcRowShape(data: unknown[]): data is AdminCharacterListRow[] {
+  if (!data.length) return true;
+  const row = data[0] as Record<string, unknown>;
+  return 'level' in row && 'campaign_name' in row && 'image_url' in row;
+}
+
 async function loadViaRpc(service: SupabaseClient): Promise<AdminCharacterListRow[] | null> {
   const { data, error } = await service.rpc('admin_character_list');
-  if (!error && Array.isArray(data)) return data as AdminCharacterListRow[];
+  if (!error && Array.isArray(data) && rpcRowShape(data)) return data as AdminCharacterListRow[];
+  if (!error && Array.isArray(data)) return null;
   if (rpcMissing(error)) return null;
   throw error;
 }
@@ -26,7 +33,7 @@ async function loadViaRpc(service: SupabaseClient): Promise<AdminCharacterListRo
 async function loadViaTables(service: SupabaseClient): Promise<AdminCharacterListRow[]> {
   const { data: characters, error } = await service
     .from('character')
-    .select('id, user_id, name, details')
+    .select('id, user_id, name, level, campaign_id, details')
     .order('id', { ascending: true });
   if (error) throw error;
   const rows = characters ?? [];
@@ -43,8 +50,25 @@ async function loadViaTables(service: SupabaseClient): Promise<AdminCharacterLis
     const { data: authUser } = await service.auth.admin.getUserById(userId);
     emailByUser.set(userId, maskEmail(authUser?.user?.email));
   }
+  const campaignIds = [
+    ...new Set(rows.map((c) => c.campaign_id).filter((id): id is number => typeof id === 'number' && id > 0)),
+  ];
+  const campaignNameById = new Map<number, string>();
+  if (campaignIds.length > 0) {
+    const { data: campaigns } = await service.from('campaign').select('id, name').in('id', campaignIds);
+    for (const campaign of campaigns ?? []) {
+      if (campaign?.id != null && typeof campaign.name === 'string') {
+        campaignNameById.set(campaign.id, campaign.name);
+      }
+    }
+  }
   return rows.map((character) =>
-    rowFromCharacter(character, displayByUser.get(character.user_id), emailByUser.get(character.user_id))
+    rowFromCharacter(
+      character,
+      displayByUser.get(character.user_id),
+      emailByUser.get(character.user_id),
+      character.campaign_id != null ? campaignNameById.get(character.campaign_id) ?? null : null,
+    )
   );
 }
 

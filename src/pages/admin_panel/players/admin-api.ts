@@ -47,7 +47,8 @@ export interface AdminCharacterDetail {
   campaign_name: string | null;
 }
 
-const UNLOCK_KEY = 'wgui-admin-unlock';
+export const ADMIN_UNLOCK_STORAGE_KEY = 'wgui-admin-unlock';
+const UNLOCK_KEY = ADMIN_UNLOCK_STORAGE_KEY;
 export const ADMIN_LOCKED_EVENT = 'wgui-admin-locked';
 
 /** Unlock token from admin-unlock (signed server-side, ~8h). sessionStorage only: gone when the tab closes. */
@@ -146,17 +147,21 @@ export interface AdminCharacterListRow {
   name: string;
   ancestry: string | null;
   class_label: string | null;
+  level: number;
+  campaign_id: number | null;
+  campaign_name: string | null;
+  image_url: string | null;
   user_id: string;
   owner_display_name: string | null;
   masked_email: string | null;
 }
 
-export type AdminCharacterListSort = 'id' | 'name' | 'ancestry' | 'class' | 'owner';
+export type AdminCharacterListSort = 'id' | 'name' | 'level' | 'ancestry' | 'class' | 'campaign' | 'owner';
 
 export function useAdminCharacterList() {
   return useQuery({
     queryKey: ['admin-list-characters'],
-    queryFn: () => adminRequest<AdminCharacterListRow[]>('admin-list-characters', {}),
+    queryFn: () => adminRequest<AdminCharacterListRow[]>('wgui-ext-admin-list-characters', {}),
     staleTime: 60_000,
   });
 }
@@ -208,10 +213,14 @@ export function useAdminPlayerCampaigns(userId: string, enabled: boolean) {
   });
 }
 
+export function fetchAdminCharacter(characterId: number) {
+  return adminRequest<AdminCharacterDetail>('admin-get-character', { character_id: characterId });
+}
+
 export function useAdminCharacter(characterId: number) {
   return useQuery({
     queryKey: ['admin-get-character', characterId],
-    enabled: Number.isFinite(characterId) && characterId > 0,
+    enabled: Number.isFinite(characterId) && characterId > 0 && Boolean(getAdminUnlock()),
     queryFn: () => adminRequest<AdminCharacterDetail>('admin-get-character', { character_id: characterId }),
     retry: false,
   });

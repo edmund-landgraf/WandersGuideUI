@@ -1,7 +1,6 @@
 import { Eyebrow } from '@pages/phase1/phase1-entity-panels';
 import { WorkspaceHeader } from '@pages/phase1/Phase1Workspace';
 import { useEffect, useState } from 'react';
-import { AdminGate } from './AdminGate';
 import { AdminCharactersScreen } from './AdminCharactersScreen';
 import { AdminOwnershipBoard } from './AdminOwnershipBoard';
 import { AdminShopBoard } from './AdminShopBoard';
@@ -12,24 +11,50 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { getCachedPublicUser } from '@auth/user-manager';
 
 const PAGE_SIZE = 50;
+const ADMIN_SCREEN_COOKIE = 'wgui-admin-screen';
+const ADMIN_LOGIN_COOKIE = 'wgui-admin-login';
+const ADMIN_SCREENS = ['players', 'ownership', 'shops', 'characters'] as const;
+const ADMIN_LOGINS = ['', 'email', 'google', 'discord', 'github', 'none'] as const;
+type AdminScreen = (typeof ADMIN_SCREENS)[number];
 
-/** /phase1/admin â€” Players only. The legacy Mantine "Tools" stack needs the old app's providers, so it stays at the legacy /admin. */
+function readCookie(name: string): string | null {
+  if (typeof document === 'undefined') return null;
+  const entry = document.cookie.split('; ').find((part) => part.startsWith(`${name}=`));
+  if (!entry) return null;
+  try {
+    return decodeURIComponent(entry.slice(name.length + 1));
+  } catch {
+    return null;
+  }
+}
+
+function writeCookie(name: string, value: string) {
+  document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; SameSite=Lax; Max-Age=31536000`;
+}
+
+function readAdminScreen(): AdminScreen {
+  const value = readCookie(ADMIN_SCREEN_COOKIE);
+  return ADMIN_SCREENS.includes(value as AdminScreen) ? (value as AdminScreen) : 'ownership';
+}
+
+function readAdminLogin(): string {
+  const value = readCookie(ADMIN_LOGIN_COOKIE) ?? '';
+  return (ADMIN_LOGINS as readonly string[]).includes(value) ? value : '';
+}
+
+/** /phase1/admin — wrapped by Phase1AdminLayout (single admin unlock for list + character view). */
 export function Phase1AdminPage() {
-  return (
-    <AdminGate>
-      <AdminPlayers />
-    </AdminGate>
-  );
+  return <AdminPlayers />;
 }
 
 function AdminPlayers() {
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
-  const [provider, setProvider] = useState('');
+  const [provider, setProvider] = useState(readAdminLogin);
   const [sort, setSort] = useState<AdminPlayerSort | null>(null);
   const [direction, setDirection] = useState<'asc' | 'desc'>('asc');
-  const [screen, setScreen] = useState<'players' | 'ownership' | 'shops' | 'characters'>('ownership');
+  const [screen, setScreen] = useState<AdminScreen>(readAdminScreen);
   const [expand, setExpand] = useState<AdminExpand>('characters');
   const [showCampaignArt, setShowCampaignArt] = useState(false);
   const [showCharacterArt, setShowCharacterArt] = useState(false);
@@ -78,7 +103,11 @@ function AdminPlayers() {
             <FilterRadios
               label='Screen'
               value={screen}
-              onChange={(value) => setScreen(value as 'players' | 'ownership' | 'shops' | 'characters')}
+              onChange={(value) => {
+                const next = value as AdminScreen;
+                setScreen(next);
+                writeCookie(ADMIN_SCREEN_COOKIE, next);
+              }}
               options={[
                 { value: 'players', label: 'Players' },
                 { value: 'characters', label: 'Characters' },
@@ -100,7 +129,7 @@ function AdminPlayers() {
             <FilterRadios
               label='Login method'
               value={provider}
-              onChange={(value) => { setProvider(value); setPage(0); }}
+              onChange={(value) => { setProvider(value); writeCookie(ADMIN_LOGIN_COOKIE, value); setPage(0); }}
               options={[
                 { value: '', label: 'All logins' },
                 { value: 'email', label: 'Email' },

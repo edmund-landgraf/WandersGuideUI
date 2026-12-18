@@ -1,17 +1,31 @@
 import { WorkspaceHeader } from '@pages/phase1/Phase1Workspace';
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ADMIN_LOCKED_EVENT, getAdminUnlock, unlockAdmin } from './admin-api';
+import { Link, useLocation } from 'react-router-dom';
+import { ADMIN_LOCKED_EVENT, ADMIN_UNLOCK_STORAGE_KEY, getAdminUnlock, unlockAdmin } from './admin-api';
 import { useAdminAccess } from './useAdminAccess';
 
 export function AdminGate({ children }: { children: ReactNode }) {
   const access = useAdminAccess();
+  const location = useLocation();
   const [unlocked, setUnlocked] = useState(() => Boolean(getAdminUnlock()));
 
   useEffect(() => {
+    setUnlocked(Boolean(getAdminUnlock()));
+  }, [location.pathname]);
+
+  useEffect(() => {
     const onLock = () => setUnlocked(false);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === ADMIN_UNLOCK_STORAGE_KEY) {
+        setUnlocked(Boolean(getAdminUnlock()));
+      }
+    };
     window.addEventListener(ADMIN_LOCKED_EVENT, onLock);
-    return () => window.removeEventListener(ADMIN_LOCKED_EVENT, onLock);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(ADMIN_LOCKED_EVENT, onLock);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
   if (access === 'allowed' && unlocked) return <>{children}</>;
