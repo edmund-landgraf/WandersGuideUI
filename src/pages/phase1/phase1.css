@@ -603,11 +603,12 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
   backdrop-filter: blur(10px);
 }
 .p1-sheet-art-dark .p1-sheet-art-veil {
+  /* Fixed night scrim so moon mode matches the original sheet even on parchment/grey. */
   background: linear-gradient(
     to bottom,
-    color-mix(in srgb, var(--p1-bg-page) 88%, transparent),
-    color-mix(in srgb, var(--p1-bg-page) 62%, transparent) 42%,
-    color-mix(in srgb, var(--p1-bg-page) 80%, transparent)
+    color-mix(in srgb, #0d1114 52%, transparent),
+    color-mix(in srgb, #0d1114 28%, transparent) 42%,
+    color-mix(in srgb, #0d1114 46%, transparent)
   );
 }
 .p1-sheet-art-dark > header {
@@ -660,9 +661,9 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .p1-encounter-has-art.p1-sheet-art-dark .p1-sheet-art-veil {
   background: linear-gradient(
     to bottom,
-    color-mix(in srgb, var(--p1-bg-page) 55%, transparent),
-    color-mix(in srgb, var(--p1-bg-page) 34%, transparent) 45%,
-    color-mix(in srgb, var(--p1-bg-page) 48%, transparent)
+    color-mix(in srgb, #0d1114 52%, transparent),
+    color-mix(in srgb, #0d1114 28%, transparent) 45%,
+    color-mix(in srgb, #0d1114 46%, transparent)
   );
 }
 .p1-encounter-has-art.p1-sheet-art-dark .p1-encounter-main .bg-p1-surface {
