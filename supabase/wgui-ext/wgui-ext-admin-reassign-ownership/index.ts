@@ -2,7 +2,8 @@
 import { serve } from 'std/server';
 import { connect, createServiceClient, fetchData } from '../_shared/helpers.ts';
 import { HttpError } from '../_shared/http-errors.ts';
-import { requireCallerId, sameUserId, toId } from '../_wgui-ext/shared.ts';
+import { sameUserId, toId } from '../_wgui-ext/shared.ts';
+import { requireAdminUnlockForCaller } from '../_wgui-ext/admin-access.ts';
 
 type Kind = 'campaign' | 'character' | 'shop' | 'folder';
 
@@ -19,14 +20,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Admin-only owner change for one campaign or one character.
  *
  * Updates `user_id` only. A character keeps `campaign_id`. The unlock token is
- * checked by wanderers-guide `assertAdminUnlock`. If that module is not mounted,
- * this handler throws before any service-role write.
+ * checked by `_wgui-ext/admin-access.ts` (ported from wanderers-guide
+ * `_shared/admin-access.ts`); a missing or invalid token throws before any
+ * service-role write.
  */
 serve(async (req: Request) => {
   return await connect<ReassignBody>(req, async (client, body, token) => {
-    const callerId = await requireCallerId(client, token);
-    const assertAdminUnlock = await loadUnlockVerifier();
-    await assertAdminUnlock(body ?? {});
+    const callerId = await requireAdminUnlockForCaller(client, token, body ?? {});
 
     const kind = body?.kind;
     const toUserId = typeof body?.to_user_id === 'string' ? body.to_user_id.trim() : '';
@@ -119,22 +119,6 @@ async function reassignShop(
     record_id: 0,
   });
   return { status: 'success', data: { id: nodeId, previous_user_id: previousUserId, audit } };
-}
-
-async function loadUnlockVerifier(): Promise<(body: { admin_unlock?: unknown }) => Promise<void>> {
-  try {
-    const mod = await import('../_shared/admin-panel.ts');
-    if (typeof mod.assertAdminUnlock !== 'function') {
-      throw new Error('missing export');
-    }
-    return mod.assertAdminUnlock;
-  } catch {
-    throw new HttpError(
-      503,
-      'Admin unlock verification is not available on this stack.',
-      'ADMIN_UNLOCK_UNAVAILABLE',
-    );
-  }
 }
 
 async function writeAudit(

@@ -47,5 +47,5 @@ test('campaign art keeps the first of a doubled URL and tolerates bad focus', ()
 
 test('the functions overlay copies admin-get-player-campaigns in under the name the UI calls', () => {
   const compose = readFileSync(new URL('../../../docker/wgui-functions.compose.yml', import.meta.url), 'utf8');
-  assert.match(compose, /cp -a \/wgui-fn\/ext\/admin-get-player-campaigns \/home\/deno\/functions\//);
+  assert.match(compose, /for dir in \/wgui-fn\/ext\/admin-\*; do\s+cp -a "\$\$dir" \/home\/deno\/functions\//);
 });
