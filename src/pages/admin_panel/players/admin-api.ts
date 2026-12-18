@@ -141,6 +141,26 @@ export type AdminPlayerSort = 'name' | 'email' | 'login' | 'tier' | 'pcs' | 'cam
 
 export type AdminExpand = 'campaigns' | 'characters';
 
+export interface AdminCharacterListRow {
+  id: number;
+  name: string;
+  ancestry: string | null;
+  class_label: string | null;
+  user_id: string;
+  owner_display_name: string | null;
+  masked_email: string | null;
+}
+
+export type AdminCharacterListSort = 'id' | 'name' | 'ancestry' | 'class' | 'owner';
+
+export function useAdminCharacterList() {
+  return useQuery({
+    queryKey: ['admin-list-characters'],
+    queryFn: () => adminRequest<AdminCharacterListRow[]>('admin-list-characters', {}),
+    staleTime: 60_000,
+  });
+}
+
 export function useAdminPlayers(params: { page: number; pageSize: number; query: string; tier: string | null; provider: string | null; sort: AdminPlayerSort | null; direction: 'asc' | 'desc' }) {
   return useQuery({
     queryKey: ['admin-list-players', params],

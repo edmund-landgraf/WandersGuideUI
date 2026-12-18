@@ -2,6 +2,7 @@ import { Eyebrow } from '@pages/phase1/phase1-entity-panels';
 import { WorkspaceHeader } from '@pages/phase1/Phase1Workspace';
 import { useEffect, useState } from 'react';
 import { AdminGate } from './AdminGate';
+import { AdminCharactersScreen } from './AdminCharactersScreen';
 import { AdminOwnershipBoard } from './AdminOwnershipBoard';
 import { AdminShopBoard } from './AdminShopBoard';
 import { AdminPlayerRow } from './AdminPlayerRow';
@@ -28,7 +29,7 @@ function AdminPlayers() {
   const [provider, setProvider] = useState('');
   const [sort, setSort] = useState<AdminPlayerSort | null>(null);
   const [direction, setDirection] = useState<'asc' | 'desc'>('asc');
-  const [screen, setScreen] = useState<'players' | 'ownership' | 'shops'>('ownership');
+  const [screen, setScreen] = useState<'players' | 'ownership' | 'shops' | 'characters'>('ownership');
   const [expand, setExpand] = useState<AdminExpand>('characters');
   const [showCampaignArt, setShowCampaignArt] = useState(false);
   const [showCharacterArt, setShowCharacterArt] = useState(false);
@@ -54,24 +55,33 @@ function AdminPlayers() {
       <main className='mx-auto max-w-6xl px-6 py-10'>
         <div className='mb-3 border-b border-p1-border pb-3'>
           <Eyebrow>Admin</Eyebrow>
-            <h1 className='mt-2 text-3xl font-semibold'>{screen === 'players' ? 'Players' : screen === 'shops' ? 'Shops' : 'Ownership'}</h1>
+            <h1 className='mt-2 text-3xl font-semibold'>
+              {screen === 'players' ? 'Players' : screen === 'shops' ? 'Shops' : screen === 'characters' ? 'Characters' : 'Ownership'}
+            </h1>
           <p className='mt-2 text-sm text-p1-muted'>
             {screen === 'ownership'
               ? 'Drag a campaign or character onto another player to change who owns it. Campaign membership stays put.'
               : screen === 'shops'
                 ? 'Drag a shop, or a folder and every shop inside it, onto another player. Ids stay the same. Published campaigns is the holding account.'
-                : "Every player's character workspace, one layer up. Character links open a read-only admin view."}
+                : screen === 'characters'
+                  ? 'Every character in the database. Click a name for the read-only admin sheet view.'
+                  : "Every player's character workspace, one layer up. Character links open a read-only admin view."}
           </p>
-          <p className='mt-2 text-xs text-p1-muted'>{players.data ? `${total} players` : ' '}</p>
+          <p className='mt-2 text-xs text-p1-muted'>
+            {screen === 'characters' ? ' ' : players.data ? `${total} players` : ' '}
+          </p>
           <div className='mt-4 grid w-full gap-2'>
+            {screen !== 'characters' && (
             <input className='settings-input h-9 w-full' placeholder='Search name, email, or user id' value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} />
+            )}
             <div className='grid gap-2 md:grid-cols-2'>
             <FilterRadios
               label='Screen'
               value={screen}
-              onChange={(value) => setScreen(value as 'players' | 'ownership' | 'shops')}
+              onChange={(value) => setScreen(value as 'players' | 'ownership' | 'shops' | 'characters')}
               options={[
                 { value: 'players', label: 'Players' },
+                { value: 'characters', label: 'Characters' },
                 { value: 'ownership', label: 'Ownership' },
                 { value: 'shops', label: 'Shops' },
               ]}
@@ -86,6 +96,7 @@ function AdminPlayers() {
               ]}
             /> : <span />}
             </div>
+            {screen !== 'characters' && (
             <FilterRadios
               label='Login method'
               value={provider}
@@ -99,6 +110,7 @@ function AdminPlayers() {
                 { value: 'none', label: 'No login' },
               ]}
             />
+            )}
             {screen === 'players' && (
               <div className='flex flex-wrap gap-6'>
                 <label className='flex items-center gap-2 text-sm text-p1-muted'>
@@ -114,7 +126,9 @@ function AdminPlayers() {
           </div>
         </div>
 
-        {screen === 'shops' ? (
+        {screen === 'characters' ? (
+          <AdminCharactersScreen />
+        ) : screen === 'shops' ? (
           players.isPending ? (
             <p className='px-2 py-3 text-sm text-p1-muted'>Loading players…</p>
           ) : players.error ? (
@@ -159,7 +173,7 @@ function AdminPlayers() {
         </div>
         </>
         )}
-        {pages > 1 && (
+        {screen !== 'characters' && pages > 1 && (
           <div className='mt-4 flex items-center justify-end gap-2 text-sm text-p1-muted'>
             <button type='button' className='toolbar-button' disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Previous</button>
             <span>Page {page + 1} of {pages}</span>
