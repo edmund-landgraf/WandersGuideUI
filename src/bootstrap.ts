@@ -52,6 +52,46 @@ function keepImplicitSessionAcrossReload() {
 
 keepImplicitSessionAcrossReload();
 
+// A deploy empties dist/, and `serve -s` answers a missing hashed asset with
+// index.html. A document from the previous build (still served by the old
+// service worker) then fails every lazy chunk and CSS preload. Activate the
+// waiting worker and reload once; a second failure within a minute is real.
+const STALE_BUILD_RELOAD_KEY = 'wgui-stale-build-reload';
+let recoveringStaleBuild = false;
+
+function recoverFromStaleBuild(): boolean {
+  try {
+    const last = Number(sessionStorage.getItem(STALE_BUILD_RELOAD_KEY));
+    if (last && Date.now() - last < 60_000) return false;
+    sessionStorage.setItem(STALE_BUILD_RELOAD_KEY, String(Date.now()));
+  } catch {
+    return false;
+  }
+  recoveringStaleBuild = true;
+  void (async () => {
+    try {
+      const registration = await navigator.serviceWorker?.getRegistration();
+      await registration?.update();
+      const next = registration?.waiting ?? registration?.installing;
+      if (next) {
+        await new Promise<void>((resolve) => {
+          navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), { once: true });
+          setTimeout(resolve, 5000);
+          next.postMessage({ type: 'SKIP_WAITING' });
+        });
+      }
+    } catch {
+      /* reload regardless */
+    }
+    location.reload();
+  })();
+  return true;
+}
+
+window.addEventListener('vite:preloadError', (event) => {
+  if (recoveringStaleBuild || recoverFromStaleBuild()) event.preventDefault();
+});
+
 const search = new URLSearchParams(location.search);
 const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
 const isAuthCallback = ['code', 'access_token', 'error', 'error_description', 'token_hash'].some(
@@ -100,6 +140,7 @@ void application.then(() => {
 });
 
 application.catch((error: unknown) => {
+  if (recoveringStaleBuild) return;
   const root = document.getElementById('root');
   const message =
     error instanceof Error ? error.stack || error.message : String(error);
