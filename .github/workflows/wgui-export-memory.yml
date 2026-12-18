@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test supabase/wgui-export/_tests/export-queue.test.ts scripts/export-slim-compiler.test.mjs scripts/export-bundle-guard.test.mjs
+      - run: node --test supabase/wgui-export/_tests/export-queue.test.ts supabase/wgui-export/_tests/export-memory-97.test.ts scripts/export-slim-compiler.test.mjs scripts/export-bundle-guard.test.mjs
       - name: Large catalog fixture (synthetic Node RSS, not Deno edge memory)
         run: node --max-old-space-size=192 --test supabase/wgui-export/_tests/slim-memory-fixture.test.ts
   export-bundle:

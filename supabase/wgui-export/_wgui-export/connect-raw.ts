@@ -11,6 +11,7 @@ import { bucketFor, checkRateLimit, rateLimitHeaders } from '../_shared/rate-lim
 // @ts-ignore
 import { SignJWT } from 'https://esm.sh/jose@5.9.6';
 import { authenticateBearer, grantedCharacterIds, scopeBodyToGrants } from './caller-auth.ts';
+import { isWorkerResourceLimitError, workerResourceLimitResponse } from './resource-limit.ts';
 
 function asHttpResponse(result: JSendResponse | Response, rlHeaders: Record<string, string>): Response {
   if (result instanceof Response) {
@@ -235,6 +236,10 @@ export async function connect<T = Record<string, any>>(
       message: (error as any)?.message ?? String(error),
     });
     console.error(error);
+    if (isWorkerResourceLimitError(error)) {
+      logEvent('error', 'wgui-export-character', 'worker_resource_limit', {});
+      return workerResourceLimitResponse(corsHeaders);
+    }
     return new Response(JSON.stringify({ status: 'fail', data: error }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       status: 400,
