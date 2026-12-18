@@ -1,0 +1,7 @@
+{
+  "imports": {
+    "std/server": "./std-server.mjs",
+    "@supabase/supabase-js": "./supabase-js.mjs",
+    "lodash": "./lodash.mjs"
+  }
+}
