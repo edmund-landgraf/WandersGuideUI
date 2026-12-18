@@ -585,6 +585,58 @@ Deno.test({
 });
 
 Deno.test({
+  name: 'wgui-ext: GM add-campaign-character attaches any PC by id',
+  ignore: skip,
+  async fn() {
+    const gm = await createSignedInUser();
+    const player = await createSignedInUser();
+    const campaign = await seedCampaign(gm.userId);
+    const character = await seedCharacter(player.userId, null);
+
+    try {
+      const attached = await callFunction(
+        'wgui-ext-gm-add-campaign-character',
+        { campaign_id: campaign.id, character_id: character.id },
+        { token: gm.jwt },
+      );
+      assertEquals(attached.body?.status, 'success');
+      assertEquals(attached.body?.data?.character?.campaign_id, campaign.id);
+      assertEquals(attached.body?.data?.already, false);
+
+      const { data: saved } = await admin.from('character').select('campaign_id').eq('id', character.id).single();
+      assertEquals(saved?.campaign_id, campaign.id);
+
+      const again = await callFunction(
+        'wgui-ext-gm-add-campaign-character',
+        { campaign_id: campaign.id, character_id: character.id },
+        { token: gm.jwt },
+      );
+      assertEquals(again.body?.status, 'success');
+      assertEquals(again.body?.data?.already, true);
+
+      const notGm = await callFunction(
+        'wgui-ext-gm-add-campaign-character',
+        { campaign_id: campaign.id, character_id: character.id },
+        { token: player.jwt },
+      );
+      assertEquals(notGm.status, 403);
+
+      const missing = await callFunction(
+        'wgui-ext-gm-add-campaign-character',
+        { campaign_id: campaign.id, character_id: 9_999_999 },
+        { token: gm.jwt },
+      );
+      assertEquals(missing.status, 404);
+    } finally {
+      await admin.from('character').delete().eq('id', character.id);
+      await admin.from('campaign').delete().eq('id', campaign.id);
+      await admin.auth.admin.deleteUser(gm.userId);
+      await admin.auth.admin.deleteUser(player.userId);
+    }
+  },
+});
+
+Deno.test({
   name: 'wgui-ext: a player can patch dice state and only delete rolls they initiated',
   ignore: skip,
   async fn() {

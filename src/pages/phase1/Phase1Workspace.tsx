@@ -9,7 +9,7 @@ import { CampaignSignIn } from '@auth/CampaignSignIn';
 import { signOut } from '@auth/campaign-auth';
 import { useAuthSession } from '@auth/useAuthSession';
 import { confirmHealth } from '@pages/character_sheet/entity-handler';
-import { phase1Request, savePhase1Encounter, ensurePhase1PublicUser, joinPhase1CharacterByKey, asRecordList, encounterMasksCombatants, loadCampaignCopyPermission, loadPhase1Campaigns, loadPhase1CampaignEncounters, loadPhase1CampaignPlayers, numericId, ownCharacterIds, sameUserId, visibleCampaignEncounters } from './phase1-api';
+import { phase1Request, savePhase1Encounter, ensurePhase1PublicUser, joinPhase1CharacterByKey, gmAddPhase1CampaignCharacter, asRecordList, encounterMasksCombatants, loadCampaignCopyPermission, loadPhase1Campaigns, loadPhase1CampaignEncounters, loadPhase1CampaignPlayers, numericId, ownCharacterIds, sameUserId, visibleCampaignEncounters } from './phase1-api';
 import { missingPartyCharacterIds, reconcilePartyAutoSync } from './phase1-party-auto-sync';
 import { executeCampaignCopy } from './phase1-campaign-copy';
 import { encounterRevision, encounterRevisionOrZero, preferNewerEncounterRevisions } from './phase1-encounter-revision';
@@ -2496,6 +2496,11 @@ export function Phase1CampaignPage() {
     mutationFn: () => phase1Request<Campaign>('reset-campaign-key', { id: campaignId }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: campaignKey }),
   });
+  const gmAddCampaignCharacter = useMutation({
+    mutationFn: (characterId: number) =>
+      gmAddPhase1CampaignCharacter(campaignId, characterId, session!.access_token),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: playersKey }),
+  });
   const kickPlayer = useMutation<unknown, Error, number, { previous?: Character[] }>({
     mutationFn: async (characterId) => {
       const roster = queryClient.getQueryData<Character[]>(playersKey) ?? [];
@@ -2786,6 +2791,9 @@ export function Phase1CampaignPage() {
       onPatchParty={(partyIds) => patchParty.mutate(partyIds)}
       onResetJoinKey={() => resetJoinKey.mutateAsync()}
       onKickPlayer={(characterId) => kickPlayer.mutateAsync(characterId)}
+      onAddCampaignCharacterById={
+        isGm ? (characterId) => gmAddCampaignCharacter.mutateAsync(characterId) : undefined
+      }
       onDeleteCampaign={() => deleteCampaign.mutateAsync()}
       onDeleteNote={handleDeleteNote}
       onDeleteAllNotes={handleDeleteAllNotes}
@@ -2798,7 +2806,7 @@ export function Phase1CampaignPage() {
       campaignSaving={updateCampaign.isPending || patchParty.isPending}
       rosterError={updateEncounter.error ?? updateCharacter.error ?? deleteEncounter.error ?? deleteNote.error}
       diceError={patchEncounterDice.error}
-      campaignError={updateCampaign.error ?? patchParty.error ?? resetJoinKey.error ?? kickPlayer.error ?? deleteCampaign.error}
+      campaignError={updateCampaign.error ?? patchParty.error ?? resetJoinKey.error ?? kickPlayer.error ?? gmAddCampaignCharacter.error ?? deleteCampaign.error}
       partyError={patchParty.error}
     />
     {copyDialogs}
@@ -2826,8 +2834,8 @@ function encounterPresentCharacterIds(list: Combatant[]): Set<number> {
   );
 }
 
-function EncounterWorkspace({ campaign, encounters, players, selectedEncounter, notePages, selectedNote, viewingNotes, viewingSettings, isGm, sessionUserId, onUpdateEncounter, onAddAllPcsToEncounters, onPatchEncounterDice, onUpdateCharacter, onUpdateCampaign, onPatchParty, onResetJoinKey, onKickPlayer, onDeleteCampaign, onDeleteNote, onDeleteAllNotes, onDeleteEncounter, onDeleteAllEncounters, onCreateNote, onAddEncounterNote, onCreateEncounter, rosterSaving, campaignSaving, rosterError, diceError, campaignError, partyError }: {
-  campaign: Campaign | null; encounters: Encounter[]; players: Character[]; selectedEncounter: Encounter | null; notePages: IndexedNotePage[]; selectedNote: IndexedNotePage | null; viewingNotes: boolean; viewingSettings: boolean; isGm: boolean; sessionUserId: string; onUpdateEncounter: (encounter: Encounter) => void; onAddAllPcsToEncounters?: () => Promise<void> | void; onPatchEncounterDice?: (patch: { encounterId: number; campaignId: number; encounterRevision: number; dice_roll_state?: DiceRollState; dice_roll_log?: DiceRollLog[] }) => void; onUpdateCharacter: (id: number, fields: { spells?: Character['spells']; details?: Character['details']; inventory?: Character['inventory']; hp_current?: number; hp_temp?: number; stamina_current?: number; resolve_current?: number }) => void; onUpdateCampaign: (campaign: Campaign) => void; onPatchParty?: (partyIds: number[]) => void; onResetJoinKey: () => Promise<unknown>; onKickPlayer: (characterId: number) => Promise<unknown>; onDeleteCampaign: () => Promise<unknown>; onDeleteNote: (index: number) => void; onDeleteAllNotes?: () => void; onDeleteEncounter: (id: number) => void; onDeleteAllEncounters?: () => Promise<void> | void; onCreateNote: (name: string) => void; onAddEncounterNote?: (encounter: Encounter) => void; onCreateEncounter: (name: string) => void; rosterSaving: boolean; campaignSaving: boolean; rosterError: Error | null; diceError?: Error | null; campaignError: Error | null; partyError?: Error | null;
+function EncounterWorkspace({ campaign, encounters, players, selectedEncounter, notePages, selectedNote, viewingNotes, viewingSettings, isGm, sessionUserId, onUpdateEncounter, onAddAllPcsToEncounters, onPatchEncounterDice, onUpdateCharacter, onUpdateCampaign, onPatchParty, onResetJoinKey, onKickPlayer, onAddCampaignCharacterById, onDeleteCampaign, onDeleteNote, onDeleteAllNotes, onDeleteEncounter, onDeleteAllEncounters, onCreateNote, onAddEncounterNote, onCreateEncounter, rosterSaving, campaignSaving, rosterError, diceError, campaignError, partyError }: {
+  campaign: Campaign | null; encounters: Encounter[]; players: Character[]; selectedEncounter: Encounter | null; notePages: IndexedNotePage[]; selectedNote: IndexedNotePage | null; viewingNotes: boolean; viewingSettings: boolean; isGm: boolean; sessionUserId: string; onUpdateEncounter: (encounter: Encounter) => void; onAddAllPcsToEncounters?: () => Promise<void> | void; onPatchEncounterDice?: (patch: { encounterId: number; campaignId: number; encounterRevision: number; dice_roll_state?: DiceRollState; dice_roll_log?: DiceRollLog[] }) => void; onUpdateCharacter: (id: number, fields: { spells?: Character['spells']; details?: Character['details']; inventory?: Character['inventory']; hp_current?: number; hp_temp?: number; stamina_current?: number; resolve_current?: number }) => void; onUpdateCampaign: (campaign: Campaign) => void; onPatchParty?: (partyIds: number[]) => void; onResetJoinKey: () => Promise<unknown>; onKickPlayer: (characterId: number) => Promise<unknown>; onAddCampaignCharacterById?: (characterId: number) => Promise<unknown>; onDeleteCampaign: () => Promise<unknown>; onDeleteNote: (index: number) => void; onDeleteAllNotes?: () => void; onDeleteEncounter: (id: number) => void; onDeleteAllEncounters?: () => Promise<void> | void; onCreateNote: (name: string) => void; onAddEncounterNote?: (encounter: Encounter) => void; onCreateEncounter: (name: string) => void; rosterSaving: boolean; campaignSaving: boolean; rosterError: Error | null; diceError?: Error | null; campaignError: Error | null; partyError?: Error | null;
 }) {
   const standalone = campaign == null;
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -3811,7 +3819,7 @@ function EncounterWorkspace({ campaign, encounters, players, selectedEncounter, 
     return () => window.removeEventListener(PHASE1_SHEET_ART_TONE_EVENT, sync);
   }, []);
   const rail = (
-    <CampaignRail campaign={campaign} encounters={encounters} players={players} campaignPlayers={players} inParty={inParty} canEditParty={canEditParty} onAddToParty={addToParty} onLeaveParty={leaveParty} outCombatants={outCombatants} selectedEncounter={selectedEncounter} selectedId={selectedId} notePages={notePages} selectedNoteIndex={selectedNote?.index ?? null} viewingSettings={viewingSettings} isGm={isGm} maskCombatants={maskForPlayers} rosterSaving={rosterSaving} onRemovePlayer={removePlayer} onAddPlayer={addPlayer} onAddAllPlayers={addAllPlayers} onAddAllPcsToEncounters={campaign && isGm ? onAddAllPcsToEncounters : undefined} onSelectCombatant={setSelectedId} onMarkOut={setCombatantOut} onRequestRemoveFromCampaign={campaign ? (characterId, name) => setPendingCampaignRemove({ id: characterId, name }) : undefined} onDeleteNote={onDeleteNote} onDeleteAllNotes={onDeleteAllNotes} onDeleteEncounter={onDeleteEncounter} onDeleteAllEncounters={onDeleteAllEncounters} onCreateNote={onCreateNote} onCreateEncounter={onCreateEncounter} onRenameNote={renameNote} onRenameEncounter={renameEncounter} onCollapse={() => setRailOpen(false)} />
+    <CampaignRail campaign={campaign} encounters={encounters} players={players} campaignPlayers={players} inParty={inParty} canEditParty={canEditParty} onAddToParty={addToParty} onLeaveParty={leaveParty} outCombatants={outCombatants} selectedEncounter={selectedEncounter} selectedId={selectedId} notePages={notePages} selectedNoteIndex={selectedNote?.index ?? null} viewingSettings={viewingSettings} isGm={isGm} maskCombatants={maskForPlayers} rosterSaving={rosterSaving} onRemovePlayer={removePlayer} onAddPlayer={addPlayer} onAddAllPlayers={addAllPlayers} onAddAllPcsToEncounters={campaign && isGm ? onAddAllPcsToEncounters : undefined} onAddCampaignCharacterById={onAddCampaignCharacterById} onSelectCombatant={setSelectedId} onMarkOut={setCombatantOut} onRequestRemoveFromCampaign={campaign ? (characterId, name) => setPendingCampaignRemove({ id: characterId, name }) : undefined} onDeleteNote={onDeleteNote} onDeleteAllNotes={onDeleteAllNotes} onDeleteEncounter={onDeleteEncounter} onDeleteAllEncounters={onDeleteAllEncounters} onCreateNote={onCreateNote} onCreateEncounter={onCreateEncounter} onRenameNote={renameNote} onRenameEncounter={renameEncounter} onCollapse={() => setRailOpen(false)} />
   );
   const inspector = (
     <Inspector fill={narrow} combatant={selected && (isGm || !maskForPlayers || !isEnemyCreature(selected)) ? selected : null} width={detailWidth} activeTab={normalizeDetailTab(activeTab)} onTab={setActiveTab} onCollapse={narrow ? undefined : () => setInspectorOpen(false)} hasMatchingCampaignNote={Boolean(encounterNote)} status={selected ? statuses.data?.[selected._id] : undefined} statusLoading={statuses.isLoading} canManageSpells={canManageSpells} spellActions={spellActions} onChangeConditions={canManageSpells && selected?.type !== 'HAZARD' ? persistConditions : undefined} onSaveGmNotes={isGm && selected?.type === 'CREATURE' ? persistGmNotes : undefined} onPersistHpCurrent={selected && canManageSpells && selected.data ? (raw, note) => persistHpCurrent(selected, raw, note, statuses.data?.[selected._id]?.maxHp ?? statsFor(selected.data).maxHp) : undefined} onPersistTempHp={selected && canManageSpells && selected.data ? (raw, note) => persistTempHp(selected, raw, note) : undefined} initiativeLog={selectedEncounter?.meta_data.initiative_log ?? []} canEditRoundNotes={isGm && !rosterSaving} onUpdateRoundNote={updateRoundNote} onLogAction={selected && canManageSpells && selected.type !== 'HAZARD' ? persistLogAction : undefined} onDeleteLogEntry={selected && canManageSpells && selected.type !== 'HAZARD' ? persistDeleteLogEntry : undefined} />
@@ -4249,8 +4257,8 @@ export function WorkspaceHeader({ label, section, campaignId, encounterId, noteI
   );
 }
 
-function CampaignRail({ campaign, encounters, players, campaignPlayers, outCombatants, selectedEncounter, selectedId, notePages, selectedNoteIndex, viewingSettings, isGm, maskCombatants = false, rosterSaving, inParty, canEditParty = false, onAddToParty, onLeaveParty, onRemovePlayer, onAddPlayer, onAddAllPlayers, onAddAllPcsToEncounters, onSelectCombatant, onMarkOut, onRequestRemoveFromCampaign, onDeleteNote, onDeleteAllNotes, onDeleteEncounter, onDeleteAllEncounters, onCreateNote, onCreateEncounter, onRenameNote, onRenameEncounter, onCollapse }: {
-  campaign: Campaign | null; encounters: Encounter[]; players: Character[]; campaignPlayers: Character[]; outCombatants: PopulatedCombatant[]; selectedEncounter: Encounter | null; selectedId: string | null; notePages: IndexedNotePage[]; selectedNoteIndex: number | null; viewingSettings: boolean; isGm: boolean; maskCombatants?: boolean; rosterSaving: boolean; inParty?: (characterId: number) => boolean; canEditParty?: boolean; onAddToParty?: (characterId: number) => void; onLeaveParty?: (characterId: number) => void; onRemovePlayer: (combatantId: string) => void; onAddPlayer: (characterId: number) => void; onAddAllPlayers: () => void; onAddAllPcsToEncounters?: () => Promise<void> | void; onSelectCombatant: (id: string) => void; onMarkOut: (combatantId: string, out: Combatant['out']) => void; onRequestRemoveFromCampaign?: (characterId: number, name: string) => void; onDeleteNote: (index: number) => void; onDeleteAllNotes?: () => void; onDeleteEncounter: (id: number) => void; onDeleteAllEncounters?: () => Promise<void> | void; onCreateNote: (name: string) => void; onCreateEncounter: (name: string) => void; onRenameNote: (index: number, name: string) => void; onRenameEncounter: (id: number, name: string) => void; onCollapse?: () => void;
+function CampaignRail({ campaign, encounters, players, campaignPlayers, outCombatants, selectedEncounter, selectedId, notePages, selectedNoteIndex, viewingSettings, isGm, maskCombatants = false, rosterSaving, inParty, canEditParty = false, onAddToParty, onLeaveParty, onRemovePlayer, onAddPlayer, onAddAllPlayers, onAddAllPcsToEncounters, onAddCampaignCharacterById, onSelectCombatant, onMarkOut, onRequestRemoveFromCampaign, onDeleteNote, onDeleteAllNotes, onDeleteEncounter, onDeleteAllEncounters, onCreateNote, onCreateEncounter, onRenameNote, onRenameEncounter, onCollapse }: {
+  campaign: Campaign | null; encounters: Encounter[]; players: Character[]; campaignPlayers: Character[]; outCombatants: PopulatedCombatant[]; selectedEncounter: Encounter | null; selectedId: string | null; notePages: IndexedNotePage[]; selectedNoteIndex: number | null; viewingSettings: boolean; isGm: boolean; maskCombatants?: boolean; rosterSaving: boolean; inParty?: (characterId: number) => boolean; canEditParty?: boolean; onAddToParty?: (characterId: number) => void; onLeaveParty?: (characterId: number) => void; onRemovePlayer: (combatantId: string) => void; onAddPlayer: (characterId: number) => void; onAddAllPlayers: () => void; onAddAllPcsToEncounters?: () => Promise<void> | void; onAddCampaignCharacterById?: (characterId: number) => Promise<unknown>; onSelectCombatant: (id: string) => void; onMarkOut: (combatantId: string, out: Combatant['out']) => void; onRequestRemoveFromCampaign?: (characterId: number, name: string) => void; onDeleteNote: (index: number) => void; onDeleteAllNotes?: () => void; onDeleteEncounter: (id: number) => void; onDeleteAllEncounters?: () => Promise<void> | void; onCreateNote: (name: string) => void; onCreateEncounter: (name: string) => void; onRenameNote: (index: number, name: string) => void; onRenameEncounter: (id: number, name: string) => void; onCollapse?: () => void;
 }) {
   const standalone = campaign == null;
   const [benchActive, setBenchActive] = useState(false);
@@ -4275,6 +4283,8 @@ function CampaignRail({ campaign, encounters, players, campaignPlayers, outComba
   const [pendingRename, setPendingRename] = useState<RailContextTarget | null>(null);
   const [pendingAddAllPcs, setPendingAddAllPcs] = useState(false);
   const [pendingDeleteAll, setPendingDeleteAll] = useState<'note' | 'encounter' | null>(null);
+  const [pendingAddPcById, setPendingAddPcById] = useState(false);
+  const [addPcByIdError, setAddPcByIdError] = useState<{ title: string; message: string } | null>(null);
   const canManageRoster = isGm && !rosterSaving && Boolean(selectedEncounter);
 
   function openSectionMenu(event: ReactMouseEvent, kind: 'note' | 'encounter') {
@@ -4562,6 +4572,7 @@ function CampaignRail({ campaign, encounters, players, campaignPlayers, outComba
           showLeave={benchMenu.characterId != null && (inParty?.(benchMenu.characterId) ?? false)}
           addAllDisabled={rosterSaving || !selectedEncounter || waitingForEncounter.length === 0}
           showRosterActions={isGm}
+          showAddPcById={isGm && Boolean(onAddCampaignCharacterById)}
           showRemoveFromCampaign={isGm && benchMenu.characterId != null && Boolean(onRequestRemoveFromCampaign)}
           onClose={() => setBenchMenu(null)}
           onAdd={() => {
@@ -4578,6 +4589,10 @@ function CampaignRail({ campaign, encounters, players, campaignPlayers, outComba
             setBenchMenu(null);
             onAddAllPlayers();
           }}
+          onAddPcById={() => {
+            setBenchMenu(null);
+            setPendingAddPcById(true);
+          }}
           onRemoveFromCampaign={() => {
             const characterId = benchMenu.characterId;
             const name = benchMenu.name;
@@ -4585,6 +4600,24 @@ function CampaignRail({ campaign, encounters, players, campaignPlayers, outComba
             if (characterId != null && name) onRequestRemoveFromCampaign?.(characterId, name);
           }}
         />
+      )}
+      {pendingAddPcById && onAddCampaignCharacterById && (
+        <AddPcByIdModal
+          onCancel={() => setPendingAddPcById(false)}
+          onConfirm={(characterId) => {
+            setPendingAddPcById(false);
+            // TODO(requireAdminPassword): prompt for admin password and pass admin_password in the request body.
+            void onAddCampaignCharacterById(characterId).catch((error) => {
+              setAddPcByIdError({
+                title: 'Could not add character',
+                message: error instanceof Error ? error.message : 'Could not add that character to the campaign.',
+              });
+            });
+          }}
+        />
+      )}
+      {addPcByIdError && (
+        <MessageDialog title={addPcByIdError.title} message={addPcByIdError.message} onClose={() => setAddPcByIdError(null)} />
       )}
       {outMenu && (
         <OutContextMenu
@@ -5117,7 +5150,7 @@ function OutContextMenu({ x, y, showReturn = true, showAdd = false, showLeave = 
   );
 }
 
-function BenchContextMenu({ x, y, showAdd, showLeave, addAllDisabled, showRosterActions = true, showRemoveFromCampaign, onClose, onAdd, onLeave, onAddAll, onRemoveFromCampaign }: { x: number; y: number; showAdd: boolean; showLeave?: boolean; addAllDisabled: boolean; showRosterActions?: boolean; showRemoveFromCampaign?: boolean; onClose: () => void; onAdd: () => void; onLeave?: () => void; onAddAll: () => void; onRemoveFromCampaign?: () => void }) {
+function BenchContextMenu({ x, y, showAdd, showLeave, addAllDisabled, showRosterActions = true, showAddPcById, showRemoveFromCampaign, onClose, onAdd, onLeave, onAddAll, onAddPcById, onRemoveFromCampaign }: { x: number; y: number; showAdd: boolean; showLeave?: boolean; addAllDisabled: boolean; showRosterActions?: boolean; showAddPcById?: boolean; showRemoveFromCampaign?: boolean; onClose: () => void; onAdd: () => void; onLeave?: () => void; onAddAll: () => void; onAddPcById?: () => void; onRemoveFromCampaign?: () => void }) {
   useEffect(() => {
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key === 'Escape') onClose();
@@ -5125,12 +5158,13 @@ function BenchContextMenu({ x, y, showAdd, showLeave, addAllDisabled, showRoster
     document.addEventListener('keydown', closeOnEscape);
     return () => document.removeEventListener('keydown', closeOnEscape);
   }, [onClose]);
-  const left = Math.min(x, window.innerWidth - 176);
-  const top = Math.min(y, window.innerHeight - (showAdd ? 88 : 56));
+  const left = Math.min(x, window.innerWidth - 200);
+  const extraRows = (showRosterActions ? 1 : 0) + (showAddPcById ? 1 : 0) + (showRemoveFromCampaign ? 1 : 0);
+  const top = Math.min(y, window.innerHeight - (40 * (Number(showAdd) + Number(showLeave) + extraRows) || 56));
   return createPortal(
     <>
       <div className='fixed inset-0 z-[109]' onMouseDown={onClose} />
-      <div role='menu' className='fixed z-[110] min-w-40 border border-p1-border bg-p1-surface py-1 shadow-2xl' style={{ left, top }}>
+      <div role='menu' className='fixed z-[110] min-w-48 border border-p1-border bg-p1-surface py-1 shadow-2xl' style={{ left, top }}>
         {showAdd && (
           <button type='button' role='menuitem' className='flex w-full items-center gap-2 whitespace-nowrap px-3 py-2 text-left text-sm text-p1-text hover:bg-p1-hover' onClick={onAdd}>
             Get back in there
@@ -5146,6 +5180,11 @@ function BenchContextMenu({ x, y, showAdd, showLeave, addAllDisabled, showRoster
           <Plus size={14} /> Add all to encounter
         </button>
         )}
+        {showAddPcById && onAddPcById && (
+          <button type='button' role='menuitem' className='flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-p1-text hover:bg-p1-hover' onClick={onAddPcById}>
+            <UserPlus size={14} /> Add PC by ID
+          </button>
+        )}
         {showRemoveFromCampaign && (
           <button type='button' role='menuitem' className='flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-p1-danger-soft hover:bg-p1-hover' onClick={onRemoveFromCampaign}>
             <UserMinus size={14} /> Remove from campaign
@@ -5153,6 +5192,60 @@ function BenchContextMenu({ x, y, showAdd, showLeave, addAllDisabled, showRoster
         )}
       </div>
     </>,
+    document.body
+  );
+}
+
+function AddPcByIdModal({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: (characterId: number) => void }) {
+  const [rawId, setRawId] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    inputRef.current?.focus();
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') onCancel();
+    }
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [onCancel]);
+  const parsed = Number.parseInt(rawId.trim(), 10);
+  const valid = Number.isInteger(parsed) && parsed > 0;
+  function submit() {
+    if (!valid) return;
+    onConfirm(parsed);
+  }
+  return createPortal(
+    <div
+      className='fixed inset-0 z-[120] grid place-items-center bg-black/75 p-5 backdrop-blur-[2px]'
+      role='presentation'
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onCancel();
+      }}
+    >
+      <section role='dialog' aria-modal='true' aria-labelledby='add-pc-by-id-title' className='w-full max-w-sm border border-p1-border bg-p1-surface p-5 shadow-2xl'>
+        <h2 id='add-pc-by-id-title' className='text-lg font-semibold'>Add PC by ID</h2>
+        <p className='mt-2 text-sm text-p1-muted'>Attach any character to this campaign immediately. They appear in the party bench after the roster reloads.</p>
+        <label className='mt-3 block text-xs text-p1-muted'>
+          Character ID
+          <input
+            ref={inputRef}
+            className='settings-input mt-1 w-full'
+            type='number'
+            min={1}
+            step={1}
+            inputMode='numeric'
+            value={rawId}
+            onChange={(event) => setRawId(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') submit();
+            }}
+          />
+        </label>
+        <div className='mt-5 flex justify-end gap-2'>
+          <button type='button' className='toolbar-button' onClick={onCancel}>Cancel</button>
+          <button type='button' className='toolbar-button' disabled={!valid} onClick={submit}>Add to campaign</button>
+        </div>
+      </section>
+    </div>,
     document.body
   );
 }

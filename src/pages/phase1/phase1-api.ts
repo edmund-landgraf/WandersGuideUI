@@ -113,6 +113,21 @@ export async function joinPhase1CharacterByKey(characterId: number, joinKey: str
   }
 }
 
+type GmAddCampaignCharacterResult = { character: Character; already: boolean };
+
+/** GM force-attach any PC to a campaign by id (wgui-ext overlay). */
+export async function gmAddPhase1CampaignCharacter(
+  campaignId: number,
+  characterId: number,
+  accessToken?: string,
+): Promise<GmAddCampaignCharacterResult> {
+  return phase1Request<GmAddCampaignCharacterResult>(
+    'wgui-ext-gm-add-campaign-character',
+    { campaign_id: campaignId, character_id: characterId },
+    accessToken,
+  );
+}
+
 export function asRecordList<T>(value: T | T[] | null | undefined): T[] {
   if (value == null) return [];
   return Array.isArray(value) ? value : [value];

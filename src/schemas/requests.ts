@@ -61,6 +61,7 @@ export const RequestTypeSchema = z.enum([
   'wgui-ext-find-campaign-characters',
   'wgui-ext-ensure-public-user',
   'wgui-ext-join-campaign',
+  'wgui-ext-gm-add-campaign-character',
   'wgui-ext-patch-encounter-dice',
   'wgui-ext-patch-encounter-combatant',
   'wgui-ext-add-encounter-character',
