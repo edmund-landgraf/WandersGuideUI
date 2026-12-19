@@ -1,7 +1,7 @@
 import { PublicUser } from '@schemas/content';
 
 /**
- * Mirror of the server flag in wanderers-guide `supabase/functions/_shared/admin-access.ts`.
+ * Mirror of the server flag in `supabase/wgui-ext/_wgui-ext/admin-access.ts`.
  * The server value is authoritative; this only controls what the UI shows.
  */
 export const ADMIN_SCREENS_ALLOW_MODS = false;

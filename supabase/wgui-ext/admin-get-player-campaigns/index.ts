@@ -16,8 +16,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * WGUI #123: campaigns owned by one player (`campaign.user_id`), each with its join key,
  * art (`meta_data.image_url`, `image_focus_y`), player count, and the characters assigned
  * to it. Same admin gate as wgui-ext-admin-list-player-shops: a signed-in caller plus the
- * admin unlock token, verified by _wgui-ext/admin-access.ts (ported from wanderers-guide
- * _shared/admin-access.ts). Reads use the service role; read-only.
+ * admin unlock token, verified by _wgui-ext/admin-access.ts. Reads use the service role;
+ * read-only.
  *
  * The directory is named without the `wgui-ext-` prefix because the admin UI calls
  * `admin-get-player-campaigns`; docker/wgui-functions.compose.yml copies every `admin-*` directory.

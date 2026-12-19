@@ -4,9 +4,8 @@ import { HttpError } from '../_shared/http-errors.ts';
 import { requireCallerId } from './shared.ts';
 
 /**
- * Ported into the WGUI overlay from wanderers-guide branch security/function-auth
- * (supabase/functions/_shared/admin-access.ts) so upstream main needs no admin files. Lives in
- * _wgui-ext, which docker/wgui-functions.compose.yml copies into the functions container.
+ * Lives in _wgui-ext, which docker/wgui-functions.compose.yml copies into the functions
+ * container. The wanderers-guide checkout does not carry this helper.
  *
  * Admin screens (WGUI /admin -> Players). The admin password is the ONLY admin gate: there is
  * no is_admin / staff check. The caller must still be a signed-in, non-deactivated account so

@@ -1,6 +1,5 @@
-// Tests for the admin panel overlay (WGUI #123): the shared admin unlock helper ported from
-// wanderers-guide security/function-auth, the ported admin-* functions, the rewired WGUI admin
-// endpoints, and the compose copy list.
+// Tests for the admin panel overlay (WGUI #123): the shared admin unlock helper, the
+// overlay admin-* functions, the rewired WGUI admin endpoints, and the compose copy list.
 //
 // Run from a functions tree that has upstream _shared plus supabase/wgui-ext copied in:
 //   deno test --allow-read --allow-env --import-map=_tests/admin-panel-stubs/import_map.json _tests/admin-panel.test.ts
@@ -327,6 +326,7 @@ Deno.test('compose copies every admin-* overlay directory and _wgui-ext into the
   for await (const e of Deno.readDir(overlay)) if (e.isDirectory && e.name.startsWith('admin-')) dirs.push(e.name);
   assertEquals(dirs.sort(), ['admin-get-character', 'admin-get-player-campaigns', 'admin-get-player-characters', 'admin-list-players', 'admin-reveal-email', 'admin-unlock']);
   assert((await Deno.stat(new URL('wgui-ext-admin-list-characters/index.ts', overlay))).isFile);
+  assert((await Deno.stat(new URL('supabase/wgui-admin-players.sql', repo))).isFile);
 });
 
 Deno.test('admin UI endpoint names all have an overlay directory', async () => {

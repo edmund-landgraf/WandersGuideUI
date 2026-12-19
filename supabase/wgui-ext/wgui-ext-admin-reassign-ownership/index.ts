@@ -20,8 +20,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Admin-only owner change for one campaign or one character.
  *
  * Updates `user_id` only. A character keeps `campaign_id`. The unlock token is
- * checked by `_wgui-ext/admin-access.ts` (ported from wanderers-guide
- * `_shared/admin-access.ts`); a missing or invalid token throws before any
+ * checked by `_wgui-ext/admin-access.ts`; a missing or invalid token throws before any
  * service-role write.
  */
 serve(async (req: Request) => {
