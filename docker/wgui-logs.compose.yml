@@ -1,0 +1,71 @@
+# Logflare + Vector for Studio's Logs Explorer.
+# The wanderers-guide skeleton omits analytics. Studio 20240729 queries
+# LOGFLARE_URL with LOGFLARE_API_KEY; its image default is localhost:54329,
+# which nothing in this stack listens on.
+#
+# POSTGRES_PORT in the stack .env is the host publish port (54322). Inside
+# the compose network the database still listens on 5432.
+#
+# _supabase / _analytics are created on the existing db container by
+# scripts/ensure-analytics-db.mjs. A separate analytics-db service would
+# exit after init and show up as a stopped container in the stack roll-up.
+
+services:
+  analytics:
+    image: supabase/logflare:1.4.0
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sSf", "http://localhost:4000/health"]
+      timeout: 5s
+      interval: 5s
+      retries: 10
+      start_period: 20s
+    environment:
+      LOGFLARE_NODE_HOST: 127.0.0.1
+      DB_USERNAME: supabase_admin
+      DB_DATABASE: _supabase
+      DB_HOSTNAME: db
+      DB_PORT: 5432
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_SCHEMA: _analytics
+      LOGFLARE_API_KEY: ${LOGFLARE_PUBLIC_ACCESS_TOKEN}
+      LOGFLARE_PUBLIC_ACCESS_TOKEN: ${LOGFLARE_PUBLIC_ACCESS_TOKEN}
+      LOGFLARE_PRIVATE_ACCESS_TOKEN: ${LOGFLARE_PRIVATE_ACCESS_TOKEN}
+      LOGFLARE_SINGLE_TENANT: "true"
+      LOGFLARE_SUPABASE_MODE: "true"
+      POSTGRES_BACKEND_URL: postgresql://supabase_admin:${POSTGRES_PASSWORD}@db:5432/_supabase
+      POSTGRES_BACKEND_SCHEMA: _analytics
+      LOGFLARE_FEATURE_FLAG_OVERRIDE: multibackend=true
+
+  vector:
+    image: timberio/vector:0.28.1-alpine
+    restart: unless-stopped
+    depends_on:
+      analytics:
+        condition: service_healthy
+    volumes:
+      - ${WGUI_VECTOR_CONFIG}:/etc/vector/vector.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      LOGFLARE_PUBLIC_ACCESS_TOKEN: ${LOGFLARE_PUBLIC_ACCESS_TOKEN}
+    command:
+      - --config
+      - /etc/vector/vector.yml
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://vector:9001/health"]
+      timeout: 5s
+      interval: 5s
+      retries: 3
+
+  studio:
+    depends_on:
+      analytics:
+        condition: service_healthy
+    environment:
+      LOGFLARE_URL: http://analytics:4000
+      LOGFLARE_API_KEY: ${LOGFLARE_PUBLIC_ACCESS_TOKEN}
+      NEXT_PUBLIC_ENABLE_LOGS: "true"
+      NEXT_ANALYTICS_BACKEND_PROVIDER: postgres

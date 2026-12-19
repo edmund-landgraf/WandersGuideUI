@@ -27,6 +27,8 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const extDir = path.join(repoRoot, 'supabase', 'wgui-ext');
 const exportDir = path.join(repoRoot, 'supabase', 'wgui-export');
 const overrideFile = path.join(repoRoot, 'docker', 'wgui-functions.compose.yml');
+const logsFile = path.join(repoRoot, 'docker', 'wgui-logs.compose.yml');
+const vectorConfig = path.join(repoRoot, 'docker', 'vector.yml');
 const wgDir = path.resolve(process.env.WG_DIR ?? path.join(repoRoot, '..', 'wanderers-guide'));
 const stackFile = path.join(wgDir, 'docker-compose.yml');
 
@@ -61,6 +63,10 @@ function run(command, args, options = {}) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
+function ensureAnalyticsDb() {
+  run(process.execPath, [path.join(repoRoot, 'scripts', 'ensure-analytics-db.mjs')]);
+}
+
 function compose(args) {
   const recreates = args[0] === 'up' || args[0] === 'restart';
   if (recreates) {
@@ -80,6 +86,8 @@ function compose(args) {
       path.join(wgDir, 'docker-compose.override.yml'),
       '-f',
       overrideFile,
+      '-f',
+      logsFile,
       '--project-directory',
       wgDir,
       ...args,
@@ -89,6 +97,7 @@ function compose(args) {
         ...process.env,
         WGUI_EXT_DIR: posix(extDir),
         WGUI_EXPORT_DIR: posix(exportDir),
+        WGUI_VECTOR_CONFIG: posix(vectorConfig),
         WG_FUNCTIONS_DIR: posix(path.join(wgDir, 'supabase', 'functions')),
       },
     }
@@ -135,7 +144,9 @@ function test() {
 const [command = 'up'] = process.argv.slice(2);
 switch (command) {
   case 'up':
-    compose(['up', '-d']);
+    compose(['up', '-d', 'db']);
+    ensureAnalyticsDb();
+    compose(['up', '-d', '--remove-orphans']);
     break;
   case 'restart':
     // `compose restart` keeps the container's old entrypoint, so a machine reboot

@@ -19,6 +19,8 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const extDir = path.join(repoRoot, 'supabase', 'wgui-ext');
 const exportDir = path.join(repoRoot, 'supabase', 'wgui-export');
 const overrideFile = path.join(repoRoot, 'docker', 'wgui-functions.compose.yml');
+const logsFile = path.join(repoRoot, 'docker', 'wgui-logs.compose.yml');
+const vectorConfig = path.join(repoRoot, 'docker', 'vector.yml');
 const wgDir = path.resolve(process.env.WG_DIR ?? path.join(repoRoot, '..', 'wanderers-guide'));
 const stackFile = path.join(wgDir, 'docker-compose.yml');
 const posix = (p) => p.split(path.sep).join('/');
@@ -38,6 +40,10 @@ function run(command, args, options = {}) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
+function ensureAnalyticsDb() {
+  run(process.execPath, [path.join(repoRoot, 'scripts', 'ensure-analytics-db.mjs')]);
+}
+
 function bundle() {
   run(process.execPath, [path.join(repoRoot, 'scripts', 'bundle-wgui-export.mjs')], {
     env: { ...process.env, WG_DIR: wgDir },
@@ -55,12 +61,13 @@ function compose(args) {
   }
   run(
     'docker',
-    ['compose', '-f', stackFile, '-f', overrideFile, '--project-directory', wgDir, ...args],
+    ['compose', '-f', stackFile, '-f', overrideFile, '-f', logsFile, '--project-directory', wgDir, ...args],
     {
       env: {
         ...process.env,
         WGUI_EXT_DIR: posix(extDir),
         WGUI_EXPORT_DIR: posix(exportDir),
+        WGUI_VECTOR_CONFIG: posix(vectorConfig),
         WG_FUNCTIONS_DIR: posix(path.join(wgDir, 'supabase', 'functions')),
       },
     }
@@ -115,11 +122,15 @@ const [command = 'up'] = process.argv.slice(2);
 switch (command) {
   case 'up':
     bundle();
-    compose(['up', '-d']);
+    compose(['up', '-d', 'db']);
+    ensureAnalyticsDb();
+    compose(['up', '-d', '--remove-orphans']);
     break;
   case 'restart':
     bundle();
-    compose(['up', '-d']);
+    compose(['up', '-d', 'db']);
+    ensureAnalyticsDb();
+    compose(['up', '-d', '--remove-orphans']);
     compose(['restart', 'functions', 'kong']);
     break;
   case 'down':
