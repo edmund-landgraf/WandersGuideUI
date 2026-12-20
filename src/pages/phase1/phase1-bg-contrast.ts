@@ -433,7 +433,8 @@ export async function applyPhase1BackgroundFonts(scope: ParentNode = document) {
     for (const element of candidatesIn(root)) {
       const nestedArtRow = element.closest('.p1-char-row-has-art');
       if (kind !== 'row' && nestedArtRow && nestedArtRow !== root) continue;
-      const { tone } = detectToneForElement(element, root, art, (local) =>
+      const wash = elementBackground(element);
+      const { tone: detected } = detectToneForElement(element, root, art, (local) =>
         kind === 'row'
           ? { color: page, opacity: charRowVeilOpacityAt(local.xRatio) }
           : {
@@ -441,6 +442,7 @@ export async function applyPhase1BackgroundFonts(scope: ParentNode = document) {
               opacity: veilOpacityAt(local.yRatio, kind === 'sheet' ? sheetVeilStops(darkTone) : encounterVeilStops(darkTone)),
             },
       );
+      const tone = darkTone && wash.a < 0.75 ? 'light' : detected;
       element.setAttribute(PHASE1_FONT_TONE_ATTR, tone);
       live.add(element);
     }
