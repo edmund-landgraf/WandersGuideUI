@@ -6,6 +6,7 @@ import {
   coverSampleRect,
   encounterVeilStops,
   fontToneForBackground,
+  cssUrl,
   parseBackgroundPosition,
   parseCssColor,
   relativeLuminance,
@@ -50,6 +51,12 @@ describe('phase1 background font detector', () => {
       b: 0.784314 * 255,
       a: 0.82,
     });
+  });
+
+  it('reads the first artwork URL when a background value is concatenated', () => {
+    const first = 'https://img.example/forest.jpg?w=740&q=80';
+    expect(cssUrl(`url("${first}${first}")`)).toBe(first);
+    expect(cssUrl(`url("${first}")`)).toBe(first);
   });
 
   it('reads cover positioning and veil stops used by campaign art', () => {

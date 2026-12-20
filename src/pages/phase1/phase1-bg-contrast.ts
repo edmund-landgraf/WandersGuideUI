@@ -110,7 +110,9 @@ function resolveCssColorInBrowser(value: string): Rgba | null {
 
 export function cssUrl(value: string | null | undefined) {
   const match = value?.match(/url\((['"]?)(.*?)\1\)/i);
-  return match?.[2]?.trim() || '';
+  const raw = match?.[2]?.trim() || '';
+  const urls = raw.match(/https?:\/\/.+?(?=https?:\/\/|$)/gi);
+  return urls?.[0]?.trim() || raw;
 }
 
 export function lerp(a: number, b: number, t: number) {
@@ -418,12 +420,13 @@ export async function applyPhase1BackgroundFonts(scope: ParentNode = document) {
   for (const root of roots) {
     const kind = artRootKind(root);
     const darkTone = root.classList.contains('p1-sheet-art-dark');
-    const art =
+    const sampled =
       kind === 'row'
         ? await sampleCharRowArt(root as HTMLElement)
         : await sampleArtLayer(
             (root.querySelector(kind === 'sheet' ? '.p1-sheet-art-layer' : '.p1-encounter-art-layer') as HTMLElement | null) ?? (root as HTMLElement),
           );
+    const art = !sampled.sample && darkTone ? { ...sampled, fallback: nightScrim() } : sampled;
     const page = pageColor();
     const veilColor = darkTone ? nightScrim() : page;
 
