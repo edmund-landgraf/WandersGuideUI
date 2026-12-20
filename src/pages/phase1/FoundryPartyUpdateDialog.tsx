@@ -35,6 +35,7 @@ type Props = {
   onClose: () => void;
   onDone: (message: string) => void;
   onAddCampaignCharacterById?: (characterId: number) => Promise<unknown>;
+  focusCharacterId?: number;
 };
 
 type ChecklistRow = {
@@ -57,6 +58,7 @@ export function FoundryPartyUpdateDialog({
   onClose,
   onDone,
   onAddCampaignCharacterById,
+  focusCharacterId,
 }: Props) {
   const stored = readFoundryRelayLink();
   const [originPreset, setOriginPreset] = useState<FoundryOriginPreset>(() => {
@@ -88,6 +90,8 @@ export function FoundryPartyUpdateDialog({
   }, [origin]);
 
   const runScan = useCallback(async () => {
+    const previousChecked = checked;
+    const previousAdd = addToCampaign;
     setBusy(true);
     setError(null);
     setChecklist([]);
@@ -129,9 +133,13 @@ export function FoundryPartyUpdateDialog({
           row.preview.writable
           || row.target.kind === 'add-existing'
         );
-        initialChecked[id] = canSelect;
+        const focused = focusCharacterId == null
+          || row.target.campaignCharacterId === focusCharacterId;
+        initialChecked[id] = Object.hasOwn(previousChecked, id)
+          ? previousChecked[id] && canSelect
+          : canSelect && focused;
         if (row.target.kind === 'import' || row.target.kind === 'add-existing') {
-          initialAdd[id] = true;
+          initialAdd[id] = Object.hasOwn(previousAdd, id) ? previousAdd[id] : true;
         }
       }
       setChecked(initialChecked);
@@ -143,7 +151,7 @@ export function FoundryPartyUpdateDialog({
       setBusy(false);
       setScanLabel(null);
     }
-  }, [assetOrigin, campaignPlayers, code, inParty, origin, userId]);
+  }, [addToCampaign, assetOrigin, campaignPlayers, checked, code, focusCharacterId, inParty, origin, userId]);
 
   useEffect(() => {
     if (stored && !showConnect && checklist.length === 0 && !busy && !error) {
@@ -325,7 +333,7 @@ function CategoryList({
   if (empty) {
     return (
       <p className='mt-4 text-sm text-p1-muted'>
-        No linked party characters or party-folder PCs found. Import from the character menu first, or add PCs to a party folder in Foundry.
+        No linked party characters. Use Import from Foundry from the character menu, or import PCs from Foundry below.
       </p>
     );
   }

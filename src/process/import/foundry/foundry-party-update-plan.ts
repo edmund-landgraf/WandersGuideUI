@@ -1,7 +1,7 @@
 import type { Character } from '@schemas/content';
 import { findBuilderCharacter } from './builder-delta.mjs';
 import type { FoundryListRow, PartyFolder } from './single-pc';
-import { partyFolders } from './single-pc';
+import { findImportedCharacter, partyFolders } from './single-pc';
 
 export type PartyUpdateRowKind = 'update' | 'import' | 'add-existing';
 
@@ -48,14 +48,21 @@ export function planPartyUpdateTargets(input: {
   const out: PartyUpdateTarget[] = [];
 
   for (const player of campaignPlayers) {
-    if (!inParty(player.id)) continue;
-    const foundry = (player.meta_data as { foundry?: { actorId?: string; worldId?: string } } | null)?.foundry;
-    const actorId = foundry?.actorId;
-    const worldId = foundry?.worldId;
-    if (!actorId || !worldId || seen.has(actorId)) continue;
-    const row = listRows.find((item) => item.id === actorId && item.worldId === worldId);
-    if (!row) continue;
-    seen.add(actorId);
+    if (player.id == null || !inParty(player.id)) continue;
+    const accountRow = accountCharacters.find((row) => row.id === player.id) ?? player;
+    const foundry = (accountRow.meta_data as { foundry?: { actorId?: string; worldId?: string } } | null)?.foundry
+      ?? (player.meta_data as { foundry?: { actorId?: string; worldId?: string } } | null)?.foundry;
+    let row = foundry?.actorId && foundry.worldId
+      ? listRows.find((item) => item.id === foundry.actorId && item.worldId === foundry.worldId)
+      : undefined;
+    if (!row) {
+      row = listRows.find((item) => {
+        const imported = findImportedCharacter([accountRow, player], item.worldId, item.id);
+        return imported?.id === player.id;
+      });
+    }
+    if (!row || seen.has(row.id)) continue;
+    seen.add(row.id);
     out.push({ kind: 'update', listRow: row, campaignCharacterId: player.id });
   }
 

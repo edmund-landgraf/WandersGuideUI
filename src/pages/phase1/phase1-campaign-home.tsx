@@ -496,6 +496,7 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
   const [rosterWindows, setRosterWindows] = useState<RosterWindow[]>([]);
   const [artPreview, setArtPreview] = useState<{ name: string; url: string } | null>(null);
   const [foundryUpdateOpen, setFoundryUpdateOpen] = useState(false);
+  const [foundryFocusCharacterId, setFoundryFocusCharacterId] = useState<number | undefined>(undefined);
   const hoverTimer = useRef<number | null>(null);
   const rosterTimer = useRef<number | null>(null);
   const openKey = `p1-encounter-folder-open:${campaignId}`;
@@ -1025,7 +1026,7 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
         ) : null}
         {isGm && foundryPartyUpdate && inParty ? (
           <div className='mb-2 flex justify-end'>
-            <button type='button' className='toolbar-button text-sm' onClick={() => setFoundryUpdateOpen(true)}>Update from Foundry</button>
+            <button type='button' className='toolbar-button text-sm' onClick={() => { setFoundryFocusCharacterId(undefined); setFoundryUpdateOpen(true); }}>Update from Foundry</button>
           </div>
         ) : null}
         <table className='w-full border-collapse text-[13px]'>
@@ -1521,9 +1522,9 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
           campaignPlayers={players}
           inParty={inParty}
           onAddCampaignCharacterById={foundryPartyUpdate.onAddCampaignCharacterById}
-          onClose={() => setFoundryUpdateOpen(false)}
+          focusCharacterId={foundryFocusCharacterId}
+          onClose={() => { setFoundryUpdateOpen(false); setFoundryFocusCharacterId(undefined); }}
           onDone={(message) => {
-            setFoundryUpdateOpen(false);
             onFoundryPartyUpdated?.(message);
           }}
         />
@@ -1535,6 +1536,7 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
           name={players.find((player) => player.id === partyMenu.id)?.name ?? 'Character'}
           canRest={canEditParty && !partyMenu.away}
           canReturn={canEditParty && partyMenu.away}
+          canUpdateFromFoundry={Boolean(isGm && foundryPartyUpdate)}
           onClose={() => setPartyMenu(null)}
           onOpen={() => {
             const player = players.find((item) => item.id === partyMenu.id);
@@ -1554,6 +1556,12 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
             setPartyMenu(null);
             if (player) onAddToParty?.(player.id);
           }}
+          onUpdateFromFoundry={() => {
+            const id = partyMenu.id;
+            setPartyMenu(null);
+            setFoundryFocusCharacterId(id);
+            setFoundryUpdateOpen(true);
+          }}
         />
       ) : null}
       {windows.map((item) => (
@@ -1572,7 +1580,7 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
   );
 }
 
-function PartyStatMenu({ x, y, name, canRest, canReturn, onClose, onOpen, onOpenSheet, onRest, onReturn }: { x: number; y: number; name: string; canRest: boolean; canReturn: boolean; onClose: () => void; onOpen: () => void; onOpenSheet: () => void; onRest: () => void; onReturn: () => void }) {
+function PartyStatMenu({ x, y, name, canRest, canReturn, canUpdateFromFoundry, onClose, onOpen, onOpenSheet, onRest, onReturn, onUpdateFromFoundry }: { x: number; y: number; name: string; canRest: boolean; canReturn: boolean; canUpdateFromFoundry?: boolean; onClose: () => void; onOpen: () => void; onOpenSheet: () => void; onRest: () => void; onReturn: () => void; onUpdateFromFoundry?: () => void }) {
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -1581,7 +1589,8 @@ function PartyStatMenu({ x, y, name, canRest, canReturn, onClose, onOpen, onOpen
     return () => document.removeEventListener('keydown', closeOnEscape);
   }, [onClose]);
   const left = Math.min(x, window.innerWidth - 180);
-  const top = Math.min(y, window.innerHeight - (canRest || canReturn ? 132 : 72));
+  const extra = (canRest || canReturn ? 1 : 0) + (canUpdateFromFoundry ? 1 : 0);
+  const top = Math.min(y, window.innerHeight - (72 + extra * 30));
   return createPortal(
     <>
       <div className='fixed inset-0 z-[109]' onMouseDown={onClose} onContextMenu={(event) => { event.preventDefault(); onClose(); }} />
@@ -1590,6 +1599,7 @@ function PartyStatMenu({ x, y, name, canRest, canReturn, onClose, onOpen, onOpen
         <button type='button' role='menuitem' className='block w-full px-3 py-1.5 text-left hover:bg-p1-hover' onClick={onOpenSheet}>Open sheet</button>
         {canReturn ? <button type='button' role='menuitem' className='block w-full whitespace-nowrap px-3 py-1.5 text-left hover:bg-p1-hover' onClick={onReturn}>Get back in there</button> : null}
         {canRest ? <button type='button' role='menuitem' className='block w-full whitespace-nowrap px-3 py-1.5 text-left hover:bg-p1-hover' onClick={onRest}>Take a rest</button> : null}
+        {canUpdateFromFoundry && onUpdateFromFoundry ? <button type='button' role='menuitem' className='block w-full whitespace-nowrap px-3 py-1.5 text-left hover:bg-p1-hover' onClick={onUpdateFromFoundry}>Update from Foundry</button> : null}
       </div>
     </>,
     document.body,

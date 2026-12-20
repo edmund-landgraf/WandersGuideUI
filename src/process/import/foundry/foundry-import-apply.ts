@@ -198,6 +198,9 @@ export function previewFoundryRowOutcome(
   if (!needsIdentity) patch = { ...patch, ...foundryPortraitReimportPatch(identitySeed, existing) };
   if (hasImportWritePatch(patch)) {
     const lines = Object.keys(patch).filter((key) => key !== 'operation_data' && key !== 'details' && key !== 'meta_data');
+    if (identitySeed?.details.image_url && identitySeed.details.image_url !== existing.details?.image_url) {
+      lines.push('portrait');
+    }
     return { writable: true, blocked: false, summaryLines: lines.length ? lines : ['Update character fields'] };
   }
   if (needsIdentity) {
