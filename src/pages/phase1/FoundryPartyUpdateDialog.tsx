@@ -161,6 +161,7 @@ export function FoundryPartyUpdateDialog({
     const completed = new Set<string>();
     let created = 0;
     let updated = 0;
+    let createdByActorId: Record<string, number> = {};
     try {
       const toApply = selected.filter((row) => row.preview.writable && !row.preview.blocked);
       const bundles = toApply.map((row) => row.bundle);
@@ -174,6 +175,7 @@ export function FoundryPartyUpdateDialog({
         });
         created = result.created;
         updated = result.updated;
+        createdByActorId = result.createdByActorId;
         for (const actorId of result.completedActorIds) completed.add(actorId);
       }
 
@@ -182,7 +184,7 @@ export function FoundryPartyUpdateDialog({
           const actorId = row.bundle.plan.actorId;
           if (!addToCampaign[actorId]) continue;
           if (row.target.kind === 'import') {
-            const id = result.createdByActorId[actorId];
+            const id = createdByActorId[actorId];
             if (id != null) await onAddCampaignCharacterById(id);
           } else if (row.target.kind === 'add-existing' && row.target.campaignCharacterId != null) {
             await onAddCampaignCharacterById(row.target.campaignCharacterId);
@@ -330,7 +332,7 @@ function CategoryList({
   return (
     <div className='mt-4 space-y-4 text-sm'>
       {grouped.map((group) => (
-        <motionSection key={group.kind} title={group.kind === 'update' ? 'Update party' : group.kind === 'import' ? 'Import from Foundry' : 'Add existing to campaign'}>
+        <FoundryChecklistSection key={group.kind} title={group.kind === 'update' ? 'Update party' : group.kind === 'import' ? 'Import from Foundry' : 'Add existing to campaign'}>
           {group.rows.map((row) => {
             const actorId = row.bundle.plan.actorId;
             const name = row.bundle.plan.name ?? row.target.listRow.name ?? 'Character';
@@ -366,13 +368,13 @@ function CategoryList({
               </li>
             );
           })}
-        </motionSection>
+        </FoundryChecklistSection>
       ))}
     </div>
   );
 }
 
-function motionSection({ title, children }: { title: string; children: ReactNode }) {
+function FoundryChecklistSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
       <h3 className='text-xs font-semibold uppercase text-p1-faint'>{title}</h3>

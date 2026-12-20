@@ -296,9 +296,8 @@ export async function applyFoundryPlans(input: {
     } else {
       if (lookup().action !== 'create') failPartial(`${plan.name ?? 'A character'} already matches a character. Nothing new was created.`);
       const decision = planImportWrite(plan, undefined);
-      if (decision.action !== 'create') {
-        failPartial(decision.action === 'reject' ? `${plan.name ?? 'A character'}: ${decision.message}` : 'Nothing was created.');
-      }
+      if (decision.action === 'reject') failPartial(`${plan.name ?? 'A character'}: ${decision.message}`);
+      if (decision.action === 'update') failPartial('Nothing was created.');
       const createdRow = await phase1Request<Character>('create-character', decision.body, accessToken);
       const patch = importUpdatePatch(seed, loadout, createdRow, choiceSeed);
       if (hasImportWritePatch(patch)) {
