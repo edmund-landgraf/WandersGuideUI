@@ -44,6 +44,12 @@ describe('phase1 background font detector', () => {
     expect(parseCssColor('rgba(179, 175, 166, 0.4)')).toEqual({ r: 179, g: 175, b: 166, a: 0.4 });
     expect(parseCssColor('rgb(179 175 166 / 0.88)')).toEqual({ r: 179, g: 175, b: 166, a: 0.88 });
     expect(parseCssColor('#b3afa6')).toEqual({ r: 179, g: 175, b: 166, a: 1 });
+    expect(parseCssColor('color(srgb 0.921569 0.882353 0.784314 / 0.82)')).toEqual({
+      r: 0.921569 * 255,
+      g: 0.882353 * 255,
+      b: 0.784314 * 255,
+      a: 0.82,
+    });
   });
 
   it('reads cover positioning and veil stops used by campaign art', () => {

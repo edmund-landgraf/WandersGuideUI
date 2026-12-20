@@ -7,21 +7,7 @@ export const PHASE1_FONT_TONE_ATTR = 'data-p1-font';
 const LIGHT_TEXT: Rgba = { r: 243, g: 246, b: 247, a: 1 };
 const DARK_TEXT: Rgba = { r: 28, g: 26, b: 22, a: 1 };
 
-const DETECT_SELECTOR = [
-  'tr',
-  'thead',
-  '.p1-char-row',
-  'header',
-  '.bg-p1-surface',
-  '.bg-p1-inset',
-  '.bg-p1-raised',
-  '.bg-p1-page',
-  '.bg-p1-header',
-  '[class*="bg-p1-page/"]',
-  '[class*="bg-p1-header/"]',
-  '[class*="bg-p1-inset/"]',
-  '[class*="bg-p1-raised/"]',
-].join(',');
+const DETECT_SELECTOR = '.p1-party-detail';
 
 const ART_ROOT_SELECTOR = '.p1-encounter-has-art, .p1-sheet-has-art, .p1-char-row-has-art';
 
@@ -94,7 +80,32 @@ export function parseCssColor(input: string | null | undefined): Rgba | null {
     const a = alphaRaw == null ? 1 : alphaRaw.endsWith('%') ? Number(alphaRaw.slice(0, -1)) / 100 : Number(alphaRaw);
     return { r: Number(rgb[1]), g: Number(rgb[2]), b: Number(rgb[3]), a: Number.isFinite(a) ? a : 1 };
   }
-  return null;
+  const srgb = value.match(/^color\(\s*srgb\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)(?:\s*\/\s*([0-9.]+%?))?\s*\)$/i);
+  if (srgb) {
+    const channel = (part: string) => (Number(part) <= 1 ? Number(part) * 255 : Number(part));
+    const alphaRaw = srgb[4];
+    const a = alphaRaw == null ? 1 : alphaRaw.endsWith('%') ? Number(alphaRaw.slice(0, -1)) / 100 : Number(alphaRaw);
+    return { r: channel(srgb[1]), g: channel(srgb[2]), b: channel(srgb[3]), a: Number.isFinite(a) ? a : 1 };
+  }
+  return resolveCssColorInBrowser(value);
+}
+
+let cssColorCanvas: HTMLCanvasElement | null = null;
+
+function resolveCssColorInBrowser(value: string): Rgba | null {
+  if (typeof document === 'undefined') return null;
+  cssColorCanvas ??= document.createElement('canvas');
+  cssColorCanvas.width = 1;
+  cssColorCanvas.height = 1;
+  const context = cssColorCanvas.getContext('2d', { willReadFrequently: true });
+  if (!context) return null;
+  context.clearRect(0, 0, 1, 1);
+  context.fillStyle = '#010203';
+  context.fillStyle = value;
+  if (context.fillStyle === '#010203' && value !== '#010203' && value !== 'rgb(1, 2, 3)') return null;
+  context.fillRect(0, 0, 1, 1);
+  const pixel = context.getImageData(0, 0, 1, 1).data;
+  return { r: pixel[0] ?? 0, g: pixel[1] ?? 0, b: pixel[2] ?? 0, a: (pixel[3] ?? 0) / 255 };
 }
 
 export function cssUrl(value: string | null | undefined) {

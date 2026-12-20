@@ -1194,7 +1194,7 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
                 {open
                   ? details.length > 0
                     ? details.map((row) => (
-                        <tr key={`${player.id}-${row.label}`} className='border-b border-p1-border/70 bg-p1-inset/40'>
+                        <tr key={`${player.id}-${row.label}`} className='p1-party-detail border-b border-p1-border/70 bg-p1-inset/40'>
                           <td colSpan={colSpan} className='py-0.5 pl-10 pr-3 text-xs leading-5 text-p1-muted'>
                             <div className='flex items-start gap-2'>
                               <span className='w-[4.5rem] shrink-0 text-[11px] uppercase tracking-wide text-p1-faint'>{row.label}</span>
@@ -1211,7 +1211,7 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
                         </tr>
                       ))
                     : (
-                        <tr className='border-b border-p1-border/70 bg-p1-inset/40'>
+                        <tr className='p1-party-detail border-b border-p1-border/70 bg-p1-inset/40'>
                           <td colSpan={colSpan} className='py-0.5 pl-10 pr-3 text-xs text-p1-faint'>
                             {loading ? 'Loading…' : 'Nothing listed.'}
                           </td>
