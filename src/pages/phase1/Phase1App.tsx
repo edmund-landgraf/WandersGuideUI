@@ -17,6 +17,7 @@ import { ensurePhase1PublicUser } from './phase1-api';
 import { applyDisplayPrefsFromUser } from './display-prefs';
 import { applyPhase1CssTheme, readStoredPhase1CssTheme } from './phase1-css-theme';
 import { applyPhase1Theme, readStoredPhase1Theme } from './phase1-theme';
+import { startPhase1BackgroundFontDetector } from './phase1-bg-contrast';
 import { OperationErrorModalHost } from '@utils/operation-error-modal';
 import { Phase1AdminPage } from '@pages/admin_panel/players/Phase1AdminPage';
 import { Phase1AdminCharacterView } from '@pages/admin_panel/players/Phase1AdminCharacterView';
@@ -51,6 +52,7 @@ export function Phase1Shell() {
       applyPhase1CssTheme(readStoredPhase1CssTheme());
     })();
   }, []);
+  useEffect(() => startPhase1BackgroundFontDetector(), []);
   return (
     <ContentLinkProvider>
       <CloseStackOnNavigate />

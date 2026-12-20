@@ -673,6 +673,27 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
   background-color: color-mix(in srgb, var(--p1-bg-inset) 60%, transparent);
 }
 
+[data-p1-font='light'] {
+  --p1-text: #f3f6f7;
+  --p1-text-muted: #d5dee2;
+  --p1-text-faint: #b7c2c7;
+  --p1-accent: #f0d29d;
+  --p1-accent-soft: #f6e2b8;
+  --p1-border: rgb(255 255 255 / 0.22);
+  color: var(--p1-text);
+}
+[data-p1-font='dark'] {
+  --p1-text: #1c1a16;
+  --p1-text-muted: #3f3c36;
+  --p1-text-faint: #5c574e;
+  color: var(--p1-text);
+}
+[data-p1-font] .text-p1-text { color: var(--p1-text); }
+[data-p1-font] .text-p1-muted { color: var(--p1-text-muted); }
+[data-p1-font] .text-p1-faint { color: var(--p1-text-faint); }
+[data-p1-font] .text-p1-accent { color: var(--p1-accent); }
+[data-p1-font] .hover\:text-p1-text:hover { color: var(--p1-text); }
+
 .p1-char-row {
   position: relative;
   overflow: hidden;
