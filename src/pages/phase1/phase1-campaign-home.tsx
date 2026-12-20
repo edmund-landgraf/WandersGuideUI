@@ -23,6 +23,7 @@ import { catalogCreatureName, creatureStatBlockText } from './phase1-creature-de
 import { isContentStackOpen, useContentLinks } from './phase1-content-links';
 import { encounterDisplayName, encounterNamesMatch } from './phase1-encounter-title';
 import { ProseMarkdown } from './phase1-markdown';
+import { FoundryPartyUpdateDialog } from './FoundryPartyUpdateDialog';
 import { ContentLinkHoverCard } from './phase1-content-stack';
 import { characterSheetMaxHp, withPhase1Store } from './phase1-entity';
 import { lookupMonsterArt } from './phase1-monster-image';
@@ -471,7 +472,7 @@ function folderDescendantIds(folders: EncounterFolder[], id: string) {
   return doomed;
 }
 
-export function Phase1CampaignHome({ campaignId, players, encounters, notes = [], wide = false, isGm = false, folders = [], onFoldersChange, onMoveEncounter, onTogglePlayerVisible, onToggleMaskCombatants, onAddEncounterNote, onDeleteNote, inParty, canEditParty = false, onAddToParty, onLeaveParty, onReorderParty, partyOrder, partyError, encounterOrder, onReorderEncounters }: { campaignId: number; players: Character[]; encounters: Encounter[]; notes?: CampaignHomeNote[]; wide?: boolean; isGm?: boolean; folders?: EncounterFolder[]; onFoldersChange?: (folders: EncounterFolder[]) => void; onMoveEncounter?: (encounter: Encounter, folderId: string | null) => void; onTogglePlayerVisible?: (encounter: Encounter, shown: boolean) => void; onToggleMaskCombatants?: (encounter: Encounter, masked: boolean) => void; onAddEncounterNote?: (encounter: Encounter) => void; onDeleteNote?: (index: number) => void; inParty?: (characterId: number) => boolean; canEditParty?: boolean; onAddToParty?: (characterId: number) => void; onLeaveParty?: (characterId: number) => void; onReorderParty?: (ids: number[]) => void; partyOrder?: number[]; partyError?: string | null; encounterOrder?: number[]; onReorderEncounters?: (ids: number[]) => void }) {
+export function Phase1CampaignHome({ campaignId, players, encounters, notes = [], wide = false, isGm = false, folders = [], onFoldersChange, onMoveEncounter, onTogglePlayerVisible, onToggleMaskCombatants, onAddEncounterNote, onDeleteNote, inParty, canEditParty = false, onAddToParty, onLeaveParty, onReorderParty, partyOrder, partyError, encounterOrder, onReorderEncounters, foundryPartyUpdate, foundryPartyStatus, onDismissFoundryPartyStatus, onFoundryPartyUpdated }: { campaignId: number; players: Character[]; encounters: Encounter[]; notes?: CampaignHomeNote[]; wide?: boolean; isGm?: boolean; folders?: EncounterFolder[]; onFoldersChange?: (folders: EncounterFolder[]) => void; onMoveEncounter?: (encounter: Encounter, folderId: string | null) => void; onTogglePlayerVisible?: (encounter: Encounter, shown: boolean) => void; onToggleMaskCombatants?: (encounter: Encounter, masked: boolean) => void; onAddEncounterNote?: (encounter: Encounter) => void; onDeleteNote?: (index: number) => void; inParty?: (characterId: number) => boolean; canEditParty?: boolean; onAddToParty?: (characterId: number) => void; onLeaveParty?: (characterId: number) => void; onReorderParty?: (ids: number[]) => void; partyOrder?: number[]; partyError?: string | null; encounterOrder?: number[]; onReorderEncounters?: (ids: number[]) => void; foundryPartyUpdate?: { accessToken?: string; userId: string; onAddCampaignCharacterById?: (characterId: number) => Promise<unknown> }; foundryPartyStatus?: string | null; onDismissFoundryPartyStatus?: () => void; onFoundryPartyUpdated?: (message: string) => void }) {
   const navigate = useNavigate();
   const session = useAuthSession();
   const [windows, setWindows] = useState<PcWindow[]>([]);
@@ -494,6 +495,7 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
   const [rosterHover, setRosterHover] = useState<RosterHover | null>(null);
   const [rosterWindows, setRosterWindows] = useState<RosterWindow[]>([]);
   const [artPreview, setArtPreview] = useState<{ name: string; url: string } | null>(null);
+  const [foundryUpdateOpen, setFoundryUpdateOpen] = useState(false);
   const hoverTimer = useRef<number | null>(null);
   const rosterTimer = useRef<number | null>(null);
   const openKey = `p1-encounter-folder-open:${campaignId}`;
@@ -1015,6 +1017,17 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
         onDrop={dropOnParty}
       >
         {partyError ? <p className='mb-2 border border-p1-danger/40 bg-p1-danger/10 px-3 py-2 text-xs text-p1-danger-soft'>Party update failed: {partyError}</p> : null}
+        {foundryPartyStatus ? (
+          <p className='mb-2 flex items-center justify-between gap-2 border border-p1-border bg-p1-raised px-3 py-2 text-xs text-p1-text'>
+            <span>{foundryPartyStatus}</span>
+            {onDismissFoundryPartyStatus ? <button type='button' className='text-p1-muted hover:text-p1-text' onClick={onDismissFoundryPartyStatus}>Dismiss</button> : null}
+          </p>
+        ) : null}
+        {isGm && foundryPartyUpdate && inParty ? (
+          <div className='mb-2 flex justify-end'>
+            <button type='button' className='toolbar-button text-sm' onClick={() => setFoundryUpdateOpen(true)}>Update from Foundry</button>
+          </div>
+        ) : null}
         <table className='w-full border-collapse text-[13px]'>
           <thead className='sticky top-0 z-[1] border-b border-p1-border bg-p1-header/92 text-[11px] uppercase text-p1-faint'>
             <tr>
@@ -1501,6 +1514,20 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
           onMove={(x, y) => setNoteWindows((current) => current.map((entry) => (entry.encounterId === item.encounterId && entry.index === item.index ? { ...entry, x, y } : entry)))}
         />
       ))}
+      {foundryUpdateOpen && foundryPartyUpdate && inParty ? (
+        <FoundryPartyUpdateDialog
+          accessToken={foundryPartyUpdate.accessToken}
+          userId={foundryPartyUpdate.userId}
+          campaignPlayers={players}
+          inParty={inParty}
+          onAddCampaignCharacterById={foundryPartyUpdate.onAddCampaignCharacterById}
+          onClose={() => setFoundryUpdateOpen(false)}
+          onDone={(message) => {
+            setFoundryUpdateOpen(false);
+            onFoundryPartyUpdated?.(message);
+          }}
+        />
+      ) : null}
       {partyMenu ? (
         <PartyStatMenu
           x={partyMenu.x}

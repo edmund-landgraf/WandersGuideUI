@@ -1,36 +1,24 @@
-import { ensurePhase1PublicUser, phase1Request } from '@pages/phase1/phase1-api';
 import { Character } from '@schemas/content';
-import { isPlayable } from '@utils/character';
 import { useState } from 'react';
-import { findBuilderCharacter, planBuilderUpdate } from '@import/foundry/builder-delta.mjs';
 import {
-  fillFoundryBuilderChoices,
+  applyFoundryPlans,
+  buildFoundryRowBundle,
+  matchFoundryPlan,
+  readFoundryActorPlan,
+  type FoundryActorLink,
+} from '@import/foundry/foundry-import-apply';
+import {
   foundryChoiceSummary,
-  type FoundryChoiceSeed,
 } from '@import/foundry/foundry-choices';
 import {
-  buildFoundryIdentitySeed,
-  foundryIdentityHintSources,
   foundryIdentitySummary,
-  foundryIdentityUpdatePatch,
-  hasFoundryIdentityContent,
-  mergeEnabledContentSources,
-  shouldApplyFoundryIdentitySeed,
   type FoundryIdentitySeed,
 } from '@import/foundry/foundry-identity';
-import { persistFoundryPortraitUrl } from '@import/foundry/foundry-portrait';
-import { loadFoundryReverseLookup } from '@import/foundry/foundry-reverse';
-import {
-  buildFoundryLoadoutSeed,
-  foundryLoadoutSummary,
-  mergeLoadoutIntoUpdatePatch,
-  type FoundryLoadoutSeed,
-} from '@import/foundry/foundry-loadout';
+import { foundryLoadoutSummary, type FoundryLoadoutSeed } from '@import/foundry/foundry-loadout';
 import {
   FoundryListRow,
   SinglePcPlan,
   findImportedCharacter,
-  foundryMeta,
   foundryRelayRead,
   foundryRelayUrl,
   writeFoundryRelayLink,
@@ -38,22 +26,15 @@ import {
   normalizeFoundryWorldAddress,
   partyFolders,
   planImportWrite,
-  planSinglePc,
 } from '@import/foundry/single-pc';
+import type { FoundryChoiceSeed } from '@import/foundry/foundry-choices';
+import {
+  FOUNDRY_ORIGIN_CUSTOM,
+  FOUNDRY_ORIGIN_PRESETS,
+  type FoundryOriginPreset,
+} from './foundry-connect-fields';
 
 type Step = 'connect' | 'pick' | 'review';
-
-const FOUNDRY_ORIGIN_PRESETS = [
-  { label: 'localhost:30000', value: 'http://localhost:30000' },
-  { label: '127.0.0.1:30000', value: 'http://127.0.0.1:30000' },
-  { label: 'foundry.unwhelm.net', value: 'https://foundry.unwhelm.net' },
-] as const;
-
-const FOUNDRY_ORIGIN_CUSTOM = '__custom__';
-
-type FoundryOriginPreset =
-  | (typeof FOUNDRY_ORIGIN_PRESETS)[number]['value']
-  | typeof FOUNDRY_ORIGIN_CUSTOM;
 
 type Props = {
   accessToken: string | undefined;
@@ -89,64 +70,7 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
   const [identitySeeds, setIdentitySeeds] = useState<Record<string, FoundryIdentitySeed>>({});
   const [loadoutSeeds, setLoadoutSeeds] = useState<Record<string, FoundryLoadoutSeed>>({});
   const [choiceSeeds, setChoiceSeeds] = useState<Record<string, FoundryChoiceSeed>>({});
-  const [links, setLinks] = useState<Record<string, { wgId?: unknown; host?: unknown }>>({});
-
-  function importUpdatePatch(
-    seed: FoundryIdentitySeed | null,
-    loadout: FoundryLoadoutSeed | null,
-    existing?: Character,
-    choices?: FoundryChoiceSeed | null,
-  ) {
-    const base = seed && hasFoundryIdentityContent(seed)
-      ? foundryIdentityUpdatePatch(seed, existing)
-      : {};
-    // HP and hero points are session state, not build identity. They must be
-    // copied even when this character already has ancestry/background/class
-    // and should not receive another identity patch.
-    const withSession = {
-      ...base,
-      ...(seed?.hp_current != null && !Object.hasOwn(base, 'hp_current') ? { hp_current: seed.hp_current } : {}),
-      ...(seed?.hp_temp != null && !Object.hasOwn(base, 'hp_temp') ? { hp_temp: seed.hp_temp } : {}),
-      ...(seed?.hero_points != null && !Object.hasOwn(base, 'hero_points') ? { hero_points: seed.hero_points } : {}),
-    };
-    const withLoadout = mergeLoadoutIntoUpdatePatch(withSession, loadout);
-    if (!choices?.selections || !Object.keys(choices.selections).length) return withLoadout;
-    const prev = (withLoadout.operation_data as Character['operation_data'] | undefined) ?? existing?.operation_data;
-    return {
-      ...withLoadout,
-      operation_data: {
-        ...prev,
-        selections: { ...(prev?.selections ?? {}), ...choices.selections },
-      },
-    };
-  }
-
-  function hasImportWritePatch(patch: Record<string, unknown>) {
-    return Object.keys(patch).some((key) => key !== 'id');
-  }
-
-  async function seedWithUploadedPortrait(
-    seed: FoundryIdentitySeed | null,
-    assetOrigin: string,
-  ): Promise<FoundryIdentitySeed | null> {
-    if (!seed?.details.image_url) return seed;
-    const imageUrl = await persistFoundryPortraitUrl(seed.details.image_url, {
-      accessToken,
-      relayUrl: foundryRelayUrl(),
-      foundryOrigin: assetOrigin,
-      code,
-    });
-    if (imageUrl === seed.details.image_url) return seed;
-    return { ...seed, details: { ...seed.details, image_url: imageUrl } };
-  }
-
-  function foundryPortraitReimportPatch(
-    seed: FoundryIdentitySeed | null,
-    existing: Character,
-  ): Record<string, unknown> {
-    if (!seed?.details.image_url) return {};
-    return { details: { ...(existing.details ?? {}), image_url: seed.details.image_url } };
-  }
+  const [links, setLinks] = useState<Record<string, FoundryActorLink>>({});
 
   async function connect() {
     setBusy(true);
@@ -169,23 +93,6 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
   const parties = partyFolders(rows);
   const chosenParty = parties.find((party) => party.folderId === selectedFolderId) ?? null;
 
-  async function readPlan(row: FoundryListRow) {
-    const body = await foundryRelayRead<{ worldId?: string; actor?: Parameters<typeof planSinglePc>[0] }>(
-      foundryRelayUrl(),
-      origin,
-      code,
-      'actor',
-      row.id,
-    );
-    if (!body.actor) throw new Error(`Foundry did not return ${row.name || 'that character'}.`);
-    const flags = (body.actor as { flags?: Record<string, { wgId?: unknown; host?: unknown }> }).flags?.['foundry-wanderersguide-import'];
-    return {
-      plan: planSinglePc(body.actor, body.worldId || row.worldId),
-      actor: body.actor as Record<string, unknown>,
-      link: flags ?? {},
-    };
-  }
-
   function foundryOriginForAssets() {
     try {
       return normalizeFoundryWorldAddress(origin);
@@ -195,16 +102,7 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
   }
 
   function matchPlan(plan: SinglePcPlan) {
-    const link = links[plan.actorId];
-    return findBuilderCharacter(characters, {
-      wgId: link?.wgId as number | string | undefined,
-      host: typeof link?.host === 'string' ? link.host : undefined,
-      // Compare the configured Functions host. browserSupabaseUrl may rewrite
-      // local requests through Vite, which is not the host stored by Foundry.
-      signedInHost: import.meta.env.VITE_SUPABASE_URL,
-      worldId: plan.worldId,
-      actorId: plan.actorId,
-    });
+    return matchFoundryPlan(characters, plan, links[plan.actorId] ?? {});
   }
 
   async function review() {
@@ -220,35 +118,17 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
       const nextSeeds: Record<string, FoundryIdentitySeed> = {};
       const nextLoadouts: Record<string, FoundryLoadoutSeed> = {};
       const nextChoices: Record<string, FoundryChoiceSeed> = {};
-      const nextLinks: Record<string, { wgId?: unknown; host?: unknown }> = {};
+      const nextLinks: Record<string, FoundryActorLink> = {};
       const assetOrigin = foundryOriginForAssets();
       for (const row of targets) {
-        const read = await readPlan(row);
-        next.push(read.plan);
-        nextActors[read.plan.actorId] = read.actor;
-        nextLinks[read.plan.actorId] = read.link;
-        const existing = linkedCharacter(characters, read.plan.worldId, read.plan.actorId);
-        const hintSources = foundryIdentityHintSources(
-          existing ? (characters.find((row) => row.id === existing.id) as Character | undefined) : undefined,
-        );
-        const reverse = await loadFoundryReverseLookup();
-        const seed = await buildFoundryIdentitySeed(read.actor, assetOrigin, hintSources, reverse);
-        const loadout = await buildFoundryLoadoutSeed(read.actor, hintSources, reverse);
-        nextSeeds[read.plan.actorId] = seed;
-        nextLoadouts[read.plan.actorId] = loadout;
-        const existingRow = existing ? (characters.find((row) => row.id === existing.id) as Character | undefined) : undefined;
-        const draft = {
-          ...(existingRow ?? {}),
-          name: read.plan.name ?? existingRow?.name ?? 'Imported',
-          level: read.plan.level ?? existingRow?.level ?? 1,
-          details: { ...(existingRow?.details ?? {}), ...seed.details },
-          inventory: loadout.inventory ?? existingRow?.inventory,
-          content_sources: mergeEnabledContentSources(existingRow?.content_sources),
-          operation_data: seed.operation_data,
-        } as Character;
-        const choices = await fillFoundryBuilderChoices(draft, read.actor, reverse);
-        nextChoices[read.plan.actorId] = choices;
-        nextSeeds[read.plan.actorId] = { ...seed, operation_data: { selections: choices.selections } };
+        const read = await readFoundryActorPlan(origin, code, row);
+        const bundle = await buildFoundryRowBundle(read, characters, assetOrigin);
+        next.push(bundle.plan);
+        nextActors[bundle.plan.actorId] = bundle.actor;
+        nextLinks[bundle.plan.actorId] = bundle.link;
+        nextSeeds[bundle.plan.actorId] = bundle.identitySeed;
+        nextLoadouts[bundle.plan.actorId] = bundle.loadoutSeed;
+        nextChoices[bundle.plan.actorId] = bundle.choiceSeed;
       }
       setPlans(next);
       setActors(nextActors);
@@ -269,89 +149,42 @@ export function FoundryImportDialog({ accessToken, characters, onClose, onImport
     setBusy(true);
     setError(null);
     const completed = new Set<string>();
-    let created = 0;
-    let updated = 0;
     try {
-      await ensurePhase1PublicUser(accessToken);
-      for (const plan of plans) {
-        const lookup = () => matchPlan(plan);
-        const found = lookup();
-        if (found.action === 'reject') {
-          throw new Error(found.reason === 'host-mismatch'
-            ? `${plan.name ?? 'A character'} is linked to a different Wanderer's Guide server. Nothing was written.`
-            : `The linked Wanderer's Guide character for ${plan.name ?? 'a character'} was not found. Nothing was created.`);
-        }
-        const assetOrigin = foundryOriginForAssets();
-        const linked = found.action === 'update' ? (found.character as Character) : undefined;
-        const hintSources = foundryIdentityHintSources(linked);
-        const reverse = await loadFoundryReverseLookup();
-        let seed: FoundryIdentitySeed | null = identitySeeds[plan.actorId] ?? (actors[plan.actorId]
-          ? await buildFoundryIdentitySeed(actors[plan.actorId], assetOrigin, hintSources, reverse)
-          : null);
-        seed = await seedWithUploadedPortrait(seed, assetOrigin);
-        const loadout = loadoutSeeds[plan.actorId] ?? (actors[plan.actorId]
-          ? await buildFoundryLoadoutSeed(actors[plan.actorId], hintSources, reverse)
-          : null);
-        if (found.action === 'update') {
-          const existing = found.character as Character;
-          const needsIdentity = shouldApplyFoundryIdentitySeed(seed, existing, isPlayable(existing));
-          let patch = importUpdatePatch(needsIdentity ? seed : null, loadout, existing, choiceSeeds[plan.actorId]);
-          if (!needsIdentity) {
-            patch = { ...patch, ...foundryPortraitReimportPatch(seed, existing) };
-          }
-          if (hasImportWritePatch(patch)) {
-            if (lookup().action !== 'update') throw new Error('The link changed before confirm. Nothing was created.');
-            await phase1Request('update-character', {
-              id: existing.id,
-              ...(plan.name ? { name: plan.name } : {}),
-              ...(plan.level != null ? { level: plan.level } : {}),
-              meta_data: foundryMeta(plan, existing.meta_data ?? undefined),
-              ...patch,
-            }, accessToken);
-            updated += 1;
-          } else if (needsIdentity) {
-            const update = planBuilderUpdate(existing, {
-              name: plan.name,
-              level: plan.level,
-              meta: { worldId: plan.worldId, actorId: plan.actorId },
-            });
-            if (!update.confirm) throw new Error(`${plan.name ?? 'A character'}: nothing writable changed. Session values were not applied.`);
-            if (lookup().action !== 'update') throw new Error('The link changed before confirm. Nothing was created.');
-            await phase1Request('update-character', update.body, accessToken);
-            updated += 1;
-          }
-        } else {
-          if (lookup().action !== 'create') throw new Error(`${plan.name ?? 'A character'} already matches a character. Nothing new was created.`);
-          const decision = planImportWrite(plan, undefined);
-          if (decision.action !== 'create') throw new Error(decision.action === 'reject' ? `${plan.name ?? 'A character'}: ${decision.message}` : 'Nothing was created.');
-          const createdRow = await phase1Request<Character>('create-character', decision.body, accessToken);
-          const patch = importUpdatePatch(seed, loadout, createdRow, choiceSeeds[plan.actorId]);
-          if (hasImportWritePatch(patch)) {
-            await phase1Request('update-character', {
-              id: createdRow.id,
-              meta_data: foundryMeta(plan, createdRow.meta_data ?? undefined),
-              ...patch,
-            }, accessToken);
-          }
-          created += 1;
-        }
-        completed.add(plan.actorId);
-      }
+      const bundles = plans.map((plan) => ({
+        plan,
+        actor: actors[plan.actorId],
+        link: links[plan.actorId] ?? {},
+        identitySeed: identitySeeds[plan.actorId],
+        loadoutSeed: loadoutSeeds[plan.actorId],
+        choiceSeed: choiceSeeds[plan.actorId],
+      }));
+      const result = await applyFoundryPlans({
+        accessToken,
+        characters,
+        bundles,
+        assetOrigin: foundryOriginForAssets(),
+        connectionCode: code,
+      });
+      for (const actorId of result.completedActorIds) completed.add(actorId);
       const partyName = chosenParty?.folderName;
       if (plans.length === 1 && !chosenParty) {
-        onImported(updated ? `Updated "${plans[0].name ?? 'this character'}".` : `Imported "${plans[0].name ?? 'this character'}".`);
+        onImported(result.updated ? `Updated "${plans[0].name ?? 'this character'}".` : `Imported "${plans[0].name ?? 'this character'}".`);
       } else {
-        const parts = [`Imported ${created}`, updated ? `updated ${updated}` : ''].filter(Boolean).join(', ');
+        const parts = [`Imported ${result.created}`, result.updated ? `updated ${result.updated}` : ''].filter(Boolean).join(', ');
         onImported(`${parts} from "${partyName ?? 'the party'}".`);
       }
       onClose();
     } catch (cause) {
-      // If a party write failed partway through, keep completed actors out of
-      // the retry set and refresh the parent list so they cannot be duplicated.
+      const partial = cause instanceof Error
+        ? (cause as Error & { partial?: { completedActorIds: string[]; created: number; updated: number } }).partial
+        : undefined;
+      if (partial) {
+        for (const actorId of partial.completedActorIds) completed.add(actorId);
+      }
       setError(cause instanceof Error ? cause.message : 'Import failed.');
       if (completed.size) {
         setPlans((current) => current.filter((plan) => !completed.has(plan.actorId)));
-        onImported(`Partial import completed: imported ${created}, updated ${updated}. The character list was refreshed; retry covers only the remaining characters.`, false);
+        onImported(`Partial import: imported ${partial?.created ?? 0}, updated ${partial?.updated ?? 0}. Retry covers the remaining characters.`, false);
       }
     } finally {
       setBusy(false);

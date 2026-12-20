@@ -1,3 +1,5 @@
+import { stripAppliedHotPatchFromLocation } from './utils/hotpatch-url';
+
 // auth-js clears the hash before it writes the session. A reload in that gap
 // (the PWA serves a fresh document) drops a login GoTrue already accepted.
 // Store the session first so that reload still finds it. The client still
@@ -51,6 +53,10 @@ function keepImplicitSessionAcrossReload() {
 }
 
 keepImplicitSessionAcrossReload();
+
+// `?hotpatch=<sha>` is only a cache-bust leftover. Once this build already
+// contains that commit, drop it so the address bar goes back to the real page.
+stripAppliedHotPatchFromLocation();
 
 // A deploy empties dist/, and `serve -s` answers a missing hashed asset with
 // index.html. A document from the previous build (still served by the old

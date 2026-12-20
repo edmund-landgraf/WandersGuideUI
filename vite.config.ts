@@ -1,6 +1,7 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { execSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { visualizer } from 'rollup-plugin-visualizer';
@@ -58,6 +59,31 @@ const manifestForPlugin: Partial<VitePWAOptions> = {
     orientation: 'portrait-primary',
   },
 };
+
+function gitShas(): string[] {
+  try {
+    return execSync('git rev-list HEAD', { encoding: 'utf8' })
+      .trim()
+      .split(/\r?\n/)
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function gitShaPlugin() {
+  const id = 'virtual:wgui-git-shas';
+  const resolved = `\0${id}`;
+  return {
+    name: 'wgui-git-shas',
+    resolveId(source: string) {
+      if (source === id) return resolved;
+    },
+    load(source: string) {
+      if (source === resolved) return `export default ${JSON.stringify(gitShas())};`;
+    },
+  };
+}
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
@@ -173,6 +199,7 @@ export default defineConfig(({ mode }) => ({
         });
       },
     },
+    gitShaPlugin(),
     tailwindcss(),
     react(),
     // The treemap walks the whole module graph and emits a ~5 MB stats.html.
