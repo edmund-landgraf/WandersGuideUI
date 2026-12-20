@@ -65,6 +65,9 @@ services:
       analytics:
         condition: service_healthy
     environment:
+      # Docker sets HOSTNAME to the container id. Next.js then binds only that
+      # address, so the image healthcheck to localhost:3000 is refused.
+      HOSTNAME: 0.0.0.0
       LOGFLARE_URL: http://analytics:4000
       LOGFLARE_API_KEY: ${LOGFLARE_PUBLIC_ACCESS_TOKEN}
       NEXT_PUBLIC_ENABLE_LOGS: "true"
