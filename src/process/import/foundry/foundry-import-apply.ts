@@ -296,19 +296,28 @@ export async function applyFoundryPlans(input: {
     } else {
       if (lookup().action !== 'create') failPartial(`${plan.name ?? 'A character'} already matches a character. Nothing new was created.`);
       const decision = planImportWrite(plan, undefined);
-      if (decision.action === 'reject') failPartial(`${plan.name ?? 'A character'}: ${decision.message}`);
-      if (decision.action === 'update') failPartial('Nothing was created.');
-      const createdRow = await phase1Request<Character>('create-character', decision.body, accessToken);
-      const patch = importUpdatePatch(seed, loadout, createdRow, choiceSeed);
-      if (hasImportWritePatch(patch)) {
-        await phase1Request('update-character', {
-          id: createdRow.id,
-          meta_data: foundryMeta(plan, createdRow.meta_data ?? undefined),
-          ...patch,
-        }, accessToken);
+      switch (decision.action) {
+        case 'reject':
+          failPartial(`${plan.name ?? 'A character'}: ${decision.message}`);
+          break;
+        case 'update':
+          failPartial('Nothing was created.');
+          break;
+        case 'create': {
+          const createdRow = await phase1Request<Character>('create-character', decision.body, accessToken);
+          const patch = importUpdatePatch(seed, loadout, createdRow, choiceSeed);
+          if (hasImportWritePatch(patch)) {
+            await phase1Request('update-character', {
+              id: createdRow.id,
+              meta_data: foundryMeta(plan, createdRow.meta_data ?? undefined),
+              ...patch,
+            }, accessToken);
+          }
+          created += 1;
+          if (createdRow.id != null) createdByActorId[plan.actorId] = createdRow.id;
+          break;
+        }
       }
-      created += 1;
-      if (createdRow.id != null) createdByActorId[plan.actorId] = createdRow.id;
     }
     completedActorIds.push(plan.actorId);
   }
