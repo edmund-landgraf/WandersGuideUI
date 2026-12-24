@@ -14,7 +14,7 @@ Start the lookup beside the Foundry relay:
 npm run wgi-rules-lookup
 ```
 
-That process listens on `127.0.0.1:8788` and answers `GET /api/wgi-rules/reverse`. The Vite dev server proxies that path. The lookup reads unique reverse rows over SSH from `vps-unwh` and returns the PF2e pack stamp, match-catalog stamp, and Wanderer's Guide snapshot `captured_at`.
+That process listens on `127.0.0.1:8788` and answers `GET /api/wgi-rules/reverse`. The Vite dev server proxies that path. The lookup reads unique reverse rows over SSH from `vps-unwh` and returns the PF2e pack stamp, match-catalog stamp, and Wanderer's Guide snapshot `captured_at`. Production steps are in `docs/wgi-rules-lookup-production.md`.
 
 If the lookup is down, the modal falls back to `public/data/foundry-wg-reverse.json` and labels that file stale.
 
