@@ -241,6 +241,10 @@ export default defineConfig(({ mode }) => ({
         target: process.env.VITE_AMBA_DEV_API ?? 'http://127.0.0.1:3101',
         changeOrigin: true,
       },
+      '/api/wgi-rules': {
+        target: process.env.VITE_WGI_RULES_LOOKUP ?? 'http://127.0.0.1:8788',
+        changeOrigin: true,
+      },
       '/realtime': { target: 'http://[::1]:8000', changeOrigin: true, ws: true },
       '/local-pf': {
         target: 'http://127.0.0.1:3333',

@@ -3,6 +3,7 @@
 /** Browser reads go to the relay, not to a route inside the Foundry module. */
 export const RELAY_CHARACTERS = '/foundry-relay/v1/characters';
 export const RELAY_ACTOR = '/foundry-relay/v1/actor';
+export const RELAY_APPLY = '/foundry-relay/v1/apply';
 export const RELAY_ASSET = '/foundry-relay/v1/asset';
 export const RELAY_INBOX = '/foundry-relay/v1/inbox';
 export const RELAY_INBOX_RESULT = '/foundry-relay/v1/inbox-result';
@@ -178,6 +179,36 @@ export async function foundryRelayRead<T>(
   if (!response.ok) throw new Error('The Foundry world did not answer.');
   try {
     return (await response.json()) as T;
+  } catch {
+    throw new Error('The Foundry world did not answer.');
+  }
+}
+
+export async function foundryRelayApply(
+  relayUrl: string,
+  origin: string,
+  code: string,
+  actorId: string,
+  changes: unknown[],
+): Promise<{ applied?: number }> {
+  const base = relayUrl.trim().replace(/\/$/, '');
+  const world = normalizeFoundryWorldAddress(origin);
+  if (!base) throw new Error('Enter the Foundry world address.');
+  if (!code.trim()) throw new Error('Enter the connection code.');
+  let response: Response;
+  try {
+    response = await fetch(`${base}${RELAY_APPLY}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ origin: world, code: code.trim(), actorId, changes }),
+    });
+  } catch {
+    throw new Error('The Foundry world did not answer.');
+  }
+  if (response.status === 401 || response.status === 403) throw new Error('Connection code rejected.');
+  if (!response.ok) throw new Error('The Foundry world did not answer.');
+  try {
+    return (await response.json()) as { applied?: number };
   } catch {
     throw new Error('The Foundry world did not answer.');
   }

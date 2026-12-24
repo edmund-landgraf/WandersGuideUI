@@ -41,7 +41,9 @@
     "test:wgui-export": "node scripts/wgui-export.mjs test",
     "republish:shops": "node scripts/republish-shops.mjs",
     "foundry-relay": "node server/foundry-relay.mjs",
+    "wgi-rules-lookup": "node server/wgi-rules-lookup.mjs",
     "test:foundry-relay": "node --test server/foundry-relay.test.mjs server/foundry-wgui-roundtrip.test.mjs",
+    "test:wgi-rules-lookup": "node --test server/wgi-rules-lookup.test.mjs",
     "test:dist-videos": "node --test scripts/link-dist-videos.test.mjs",
     "test:export-bundle-guard": "node --test scripts/export-bundle-guard.test.mjs"
   },

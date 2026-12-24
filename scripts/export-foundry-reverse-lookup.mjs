@@ -7,16 +7,20 @@ const sql = `
 SELECT json_build_object(
   'sourceTable', m.source_table,
   'slug', e.pf2e_slug,
-  'wgId', min(m.wg_id)
+  'wgId', m.wg_id,
+  'contentSourceId', (
+    SELECT (s.row_data->>'content_source_id')::int
+    FROM wg_keyword_snapshot s
+    WHERE s.source_table = m.source_table AND s.wg_id = m.wg_id
+  )
 )
 FROM wg_pf2e_catalog_matches m
 JOIN pf2e_catalog_entries e ON e.entry_id = m.entry_id
 WHERE m.status = 'active'
   AND e.pf2e_slug IS NOT NULL
   AND e.pf2e_slug <> ''
-GROUP BY m.source_table, e.pf2e_slug
-HAVING count(DISTINCT m.wg_id) = 1
-ORDER BY m.source_table, e.pf2e_slug;
+GROUP BY m.source_table, e.pf2e_slug, m.wg_id
+ORDER BY m.source_table, e.pf2e_slug, m.wg_id;
 `;
 
 const rows = execFileSync(

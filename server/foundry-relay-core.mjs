@@ -6,6 +6,8 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { scrubActorFlags } from './foundry-actor-scrub.mjs';
 
 const MAX_BROWSER_BODY = 4_096;
+const MAX_APPLY_BODY = 32_768;
+const APPLY_MS = 20_000;
 const MAX_MODULE_BODY = 1_500_000;
 const WAIT_MS = 20_000;
 const READ_MS = 8_000;
@@ -173,22 +175,67 @@ export function createFoundryRelay({ allowOrigins = [], log = () => {} } = {}) {
     session.queued = job;
   }
 
-  function ask(session, kind, actorId) {
+  function ask(session, kind, actorId, extra = {}) {
     if (session.pending) {
       return Promise.reject(Object.assign(new Error('busy'), { status: 429 }));
     }
     const requestId = randomBytes(8).toString('hex');
-    const job = { type: kind, requestId, ...(actorId ? { actorId } : {}) };
+    const job = { type: kind, requestId, ...(actorId ? { actorId } : {}), ...extra };
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         if (session.pending && session.pending.requestId === requestId) session.pending = null;
         if (session.queued && session.queued.requestId === requestId) session.queued = null;
         reject(Object.assign(new Error('timeout'), { status: 504 }));
-      }, READ_MS);
+      }, kind === 'apply' ? APPLY_MS : READ_MS);
       session.pending = { requestId, kind, actorId, resolve, reject, timer };
       deliver(session, job);
       touch(session);
     });
+  }
+
+  const APPLY_KINDS = new Set(['name', 'hp_current', 'hp_temp', 'hero_points', 'coins', 'item', 'spell', 'feat', 'identity']);
+  const APPLY_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+  function cleanApplyChanges(changes) {
+    if (!Array.isArray(changes) || !changes.length || changes.length > 40) return null;
+    const clean = [];
+    for (const change of changes) {
+      if (!change || typeof change !== 'object' || !APPLY_KINDS.has(change.kind)) return null;
+      if (change.kind === 'name') {
+        if (typeof change.value !== 'string' || !change.value.trim() || change.value.length > 200) return null;
+        clean.push({ kind: 'name', value: change.value.trim() });
+        continue;
+      }
+      if (change.kind === 'hp_current' || change.kind === 'hp_temp' || change.kind === 'hero_points') {
+        if (typeof change.value !== 'number' || !Number.isFinite(change.value)) return null;
+        clean.push({ kind: change.kind, value: change.value });
+        continue;
+      }
+      if (change.kind === 'coins') {
+        const coins = change.coins;
+        if (!coins || typeof coins !== 'object') return null;
+        const next = {};
+        for (const key of ['cp', 'sp', 'gp', 'pp']) {
+          const value = Number(coins[key]);
+          if (!Number.isFinite(value) || value < 0) return null;
+          next[key] = value;
+        }
+        clean.push({ kind: 'coins', coins: next });
+        continue;
+      }
+      if (typeof change.slug !== 'string' || !APPLY_SLUG.test(change.slug)) return null;
+      if (change.kind === 'identity') {
+        if (!['ancestry', 'background', 'class', 'heritage'].includes(change.slot)) return null;
+        clean.push({ kind: 'identity', slot: change.slot, slug: change.slug });
+        continue;
+      }
+      clean.push({
+        kind: change.kind,
+        slug: change.slug,
+        name: typeof change.name === 'string' ? change.name.slice(0, 200) : change.slug,
+      });
+    }
+    return clean;
   }
 
   function listRows(characters, worldId) {
@@ -364,6 +411,15 @@ export function createFoundryRelay({ allowOrigins = [], log = () => {} } = {}) {
         } else {
           trace('respond', { worldId: session.worldId, kind: 'list', characters: characters.length });
           pending.resolve({ worldId: session.worldId, characters });
+        }
+      } else if (pending.kind === 'apply') {
+        const applied = Number(body.applied);
+        if (!Number.isFinite(applied) || applied < 0) {
+          trace('respond-rejected', { worldId: session.worldId, kind: 'apply', reason: 'shape' });
+          pending.reject(Object.assign(new Error('shape'), { status: 502 }));
+        } else {
+          trace('respond', { worldId: session.worldId, kind: 'apply', applied });
+          pending.resolve({ worldId: session.worldId, applied });
         }
       } else {
         const actor = scrubActor(body.actor, pending.actorId);
@@ -693,6 +749,31 @@ export function createFoundryRelay({ allowOrigins = [], log = () => {} } = {}) {
     send(res, 200, { mime, data: Buffer.concat(chunks).toString('base64') }, req);
   }
 
+  async function browserApply(req, res) {
+    const body = await readBody(req, MAX_APPLY_BODY);
+    const origin = worldOrigin(body.origin);
+    const code = typeof body.code === 'string' ? body.code.trim() : '';
+    const actorId = typeof body.actorId === 'string' ? body.actorId : '';
+    const changes = cleanApplyChanges(body.changes);
+    if (!origin || !code || !ID_TEXT.test(actorId) || !changes) {
+      send(res, 400, { message: 'The Foundry world did not answer.' }, req);
+      return;
+    }
+    const session = sessionFromCode(code, origin);
+    if (!session) {
+      send(res, 401, { message: 'Connection code rejected.' }, req);
+      return;
+    }
+    try {
+      trace('apply', { origin, worldId: session.worldId, changes: changes.length });
+      const result = await ask(session, 'apply', actorId, { changes });
+      send(res, 200, result, req);
+    } catch (error) {
+      const status = error.status === 401 || error.status === 403 ? error.status : 502;
+      send(res, status, { message: status === 401 || status === 403 ? 'Connection code rejected.' : 'The Foundry world did not answer.' }, req);
+    }
+  }
+
   async function browserRead(req, res, kind) {
     const body = await readBody(req, MAX_BROWSER_BODY);
     const origin = worldOrigin(body.origin);
@@ -765,6 +846,7 @@ export function createFoundryRelay({ allowOrigins = [], log = () => {} } = {}) {
         if (path === '/foundry-relay/v1/inbox-result') return await inboxResult(req, res);
         if (path === '/foundry-relay/v1/characters') return await browserRead(req, res, 'list');
         if (path === '/foundry-relay/v1/actor') return await browserRead(req, res, 'actor');
+        if (path === '/foundry-relay/v1/apply') return await browserApply(req, res);
         if (path === '/foundry-relay/v1/asset') return await browserAsset(req, res);
         send(res, 404, { message: 'The Foundry world did not answer.' }, req);
       } catch (error) {

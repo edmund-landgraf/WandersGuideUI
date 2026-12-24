@@ -24,6 +24,7 @@ import { isContentStackOpen, useContentLinks } from './phase1-content-links';
 import { encounterDisplayName, encounterNamesMatch } from './phase1-encounter-title';
 import { ProseMarkdown } from './phase1-markdown';
 import { FoundryPartyUpdateDialog } from './FoundryPartyUpdateDialog';
+import { FoundrySyncDiffDialog } from './FoundrySyncDiffDialog';
 import { ContentLinkHoverCard } from './phase1-content-stack';
 import { characterSheetMaxHp, withPhase1Store } from './phase1-entity';
 import { lookupMonsterArt } from './phase1-monster-image';
@@ -497,6 +498,7 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
   const [artPreview, setArtPreview] = useState<{ name: string; url: string } | null>(null);
   const [foundryUpdateOpen, setFoundryUpdateOpen] = useState(false);
   const [foundryFocusCharacterId, setFoundryFocusCharacterId] = useState<number | undefined>(undefined);
+  const [foundrySyncCharacterId, setFoundrySyncCharacterId] = useState<number | undefined>(undefined);
   const hoverTimer = useRef<number | null>(null);
   const rosterTimer = useRef<number | null>(null);
   const openKey = `p1-encounter-folder-open:${campaignId}`;
@@ -1529,6 +1531,16 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
           }}
         />
       ) : null}
+      {foundrySyncCharacterId != null && foundryPartyUpdate ? (
+        <FoundrySyncDiffDialog
+          accessToken={foundryPartyUpdate.accessToken}
+          characterId={foundrySyncCharacterId}
+          onClose={() => setFoundrySyncCharacterId(undefined)}
+          onDone={(message) => {
+            onFoundryPartyUpdated?.(message);
+          }}
+        />
+      ) : null}
       {partyMenu ? (
         <PartyStatMenu
           x={partyMenu.x}
@@ -1562,6 +1574,11 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
             setFoundryFocusCharacterId(id);
             setFoundryUpdateOpen(true);
           }}
+          onSyncFromFoundry={() => {
+            const id = partyMenu.id;
+            setPartyMenu(null);
+            setFoundrySyncCharacterId(id);
+          }}
         />
       ) : null}
       {windows.map((item) => (
@@ -1580,7 +1597,7 @@ export function Phase1CampaignHome({ campaignId, players, encounters, notes = []
   );
 }
 
-function PartyStatMenu({ x, y, name, canRest, canReturn, canUpdateFromFoundry, onClose, onOpen, onOpenSheet, onRest, onReturn, onUpdateFromFoundry }: { x: number; y: number; name: string; canRest: boolean; canReturn: boolean; canUpdateFromFoundry?: boolean; onClose: () => void; onOpen: () => void; onOpenSheet: () => void; onRest: () => void; onReturn: () => void; onUpdateFromFoundry?: () => void }) {
+function PartyStatMenu({ x, y, name, canRest, canReturn, canUpdateFromFoundry, onClose, onOpen, onOpenSheet, onRest, onReturn, onUpdateFromFoundry, onSyncFromFoundry }: { x: number; y: number; name: string; canRest: boolean; canReturn: boolean; canUpdateFromFoundry?: boolean; onClose: () => void; onOpen: () => void; onOpenSheet: () => void; onRest: () => void; onReturn: () => void; onUpdateFromFoundry?: () => void; onSyncFromFoundry?: () => void }) {
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -1589,7 +1606,7 @@ function PartyStatMenu({ x, y, name, canRest, canReturn, canUpdateFromFoundry, o
     return () => document.removeEventListener('keydown', closeOnEscape);
   }, [onClose]);
   const left = Math.min(x, window.innerWidth - 180);
-  const extra = (canRest || canReturn ? 1 : 0) + (canUpdateFromFoundry ? 1 : 0);
+  const extra = (canRest || canReturn ? 1 : 0) + (canUpdateFromFoundry ? 2 : 0);
   const top = Math.min(y, window.innerHeight - (72 + extra * 30));
   return createPortal(
     <>
@@ -1600,6 +1617,7 @@ function PartyStatMenu({ x, y, name, canRest, canReturn, canUpdateFromFoundry, o
         {canReturn ? <button type='button' role='menuitem' className='block w-full whitespace-nowrap px-3 py-1.5 text-left hover:bg-p1-hover' onClick={onReturn}>Get back in there</button> : null}
         {canRest ? <button type='button' role='menuitem' className='block w-full whitespace-nowrap px-3 py-1.5 text-left hover:bg-p1-hover' onClick={onRest}>Take a rest</button> : null}
         {canUpdateFromFoundry && onUpdateFromFoundry ? <button type='button' role='menuitem' className='block w-full whitespace-nowrap px-3 py-1.5 text-left hover:bg-p1-hover' onClick={onUpdateFromFoundry}>Update from Foundry</button> : null}
+        {canUpdateFromFoundry && onSyncFromFoundry ? <button type='button' role='menuitem' className='block w-full whitespace-nowrap px-3 py-1.5 text-left hover:bg-p1-hover' onClick={onSyncFromFoundry}>Sync from Foundry</button> : null}
       </div>
     </>,
     document.body,
