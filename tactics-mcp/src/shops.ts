@@ -8,6 +8,7 @@ import {
   catalogIdOf,
   catalogSourceOf,
   formatShopOffer,
+  formatShopPrice,
   isShopFormula,
   lineKey,
   PF2E_SHOP_SOURCE,
@@ -447,6 +448,7 @@ function upstreamFailure(label: string, error: unknown): ShopErr {
 }
 
 function catalogHit(item: CatalogItem) {
+  const price = formatShopPrice(item.price, 0);
   return {
     id: catalogIdOf(item),
     name: item.name,
@@ -454,6 +456,8 @@ function catalogHit(item: CatalogItem) {
     rarity: item.rarity,
     group: item.group,
     source: catalogSourceOf(item),
+    price,
+    priced: price !== "—",
   };
 }
 
@@ -796,10 +800,18 @@ export async function updateShop(userId: string, shopId: string, patch: {
       return err("VALIDATION_ERROR", error instanceof Error ? error.message : "Invalid folder.");
     }
   }
+  const nextMarkup = patch.markup ?? node.draft.markup;
+  const markupChanged = patch.markup !== undefined && patch.markup !== node.draft.markup;
+  let stock = node.draft.stock ?? [];
+  if (markupChanged && stock.length) {
+    const repriced = await repriceStockRows(userId, stock, nextMarkup, patch.books ?? node.draft.books);
+    if (!repriced.ok) return repriced;
+    stock = repriced.data;
+  }
   const draft: ShopDraft = {
     ...node.draft,
     description: patch.description !== undefined ? (patch.description.trim() || undefined) : node.draft.description,
-    markup: patch.markup ?? node.draft.markup,
+    markup: nextMarkup,
     style: patch.style ?? node.draft.style,
     preset: isPreset(patch.preset) ? patch.preset : node.draft.preset,
     settlement: isSettlement(patch.settlement) ? patch.settlement : node.draft.settlement,
@@ -808,6 +820,7 @@ export async function updateShop(userId: string, shopId: string, patch: {
     rarities: patch.rarities ? asRarities(patch.rarities) : node.draft.rarities,
     size: patch.size !== undefined ? asSize(patch.size) : node.draft.size,
     campaignId: patch.campaignId !== undefined ? patch.campaignId : node.draft.campaignId,
+    stock,
   };
   const body: Record<string, unknown> = { draft };
   if (patch.name !== undefined) {
@@ -957,6 +970,25 @@ async function resolveRefs(userId: string, refs: { source: ShopSource; id: numbe
   return ok(stock);
 }
 
+function stockRowRef(row: ShopStockRow) {
+  return {
+    source: (row.source ?? "wanderers-guide") as ShopSource,
+    id: row.id,
+    formula: row.group === "FORMULA",
+  };
+}
+
+async function repriceStockRows(userId: string, stock: ShopStockRow[], markup: number, books?: number[]) {
+  const resolved = await resolveRefs(userId, stock.map(stockRowRef), markup, books);
+  if (!resolved.ok) return resolved;
+  const byKey = new Map(resolved.data.map((row) => [lineKey(row.source, row.id, row.group === "FORMULA"), row]));
+  return ok(stock.map((row) => {
+    const fresh = byKey.get(lineKey(row.source, row.id, row.group === "FORMULA"));
+    if (!fresh) return row;
+    return { ...fresh, quantity: row.quantity };
+  }));
+}
+
 export async function setShopStock(userId: string, shopId: string, input: {
   generate?: boolean;
   size?: number;
@@ -1029,10 +1061,21 @@ export async function addShopItem(userId: string, shopId: string, input: ShopIte
   // The check above guarantees source and id for every row, including items[].
   const added = await resolveRefs(userId, refs as Array<ShopItemInput & { source: ShopSource; id: number }>, node.draft.markup);
   if (!added.ok) return added;
-  const keys = new Set(added.data.map((row) => lineKey(row.source, row.id, row.group === "FORMULA")));
-  const existing = (node.draft.stock ?? []).filter((line) => !keys.has(lineKey(line.source, line.id, line.group === "FORMULA")));
-  const stock = [...existing, ...added.data];
-  return saveNode(userId, node, { draft: { ...node.draft, stock, size: stock.length } });
+  const pending = new Map(added.data.map((row) => [lineKey(row.source, row.id, row.group === "FORMULA"), row]));
+  const stock = (node.draft.stock ?? []).map((line) => {
+    const key = lineKey(line.source, line.id, line.group === "FORMULA");
+    const add = pending.get(key);
+    if (!add) return line;
+    pending.delete(key);
+    return { ...add, quantity: (line.quantity ?? 1) + (add.quantity ?? 1) };
+  });
+  for (const row of pending.values()) stock.push(row);
+  const warnings = added.data
+    .filter((row) => row.price === "—")
+    .map((row) => `${row.source}:${row.id} (${row.name}) has no catalog price; use a leveled variant or set price with update_shop_item.`);
+  const saved = await saveNode(userId, node, { draft: { ...node.draft, stock, size: stock.length } });
+  if (!saved.ok || !warnings.length) return saved;
+  return ok({ ...saved.data, warnings });
 }
 
 function matchKey(row: ShopStockRow, key: string) {

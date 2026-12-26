@@ -45,8 +45,9 @@ function installFetch() {
       return jsonResponse({
         rows: [
           { EquipmentId: 1, AonUrl: "https://2e.aonprd.com/Equipment.aspx?ID=1234", Name: "AoN Rope", Level: 0, Rarity: "common", Traits: "", ItemCategory: "adventuring gear", ItemSubcategory: null, SourceBook: "Core", Summary: "Aon rope", PriceCp: 50, BulkText: "L", WeaponGroup: null, WeaponCategory: null, WeaponType: null, ArmorCategory: null, ArmorGroupText: null, Hands: null, AmmunitionText: null },
+          { EquipmentId: 2, Name: "Healing Potion", Level: 1, Rarity: "common", Traits: "", ItemCategory: "potion", ItemSubcategory: null, SourceBook: "Core", Summary: "Base potion row", PriceCp: null, BulkText: "L", WeaponGroup: null, WeaponCategory: null, WeaponType: null, ArmorCategory: null, ArmorGroupText: null, Hands: null, AmmunitionText: null },
         ],
-        total: 1,
+        total: 2,
         limit: 500,
         offset: 0,
       });
@@ -281,6 +282,94 @@ test("add_shop_item appends many refs without replacing stock", async () => {
     assert.ok(stock.some((row) => row.source === "wanderers-guide" && row.id === 1));
     assert.ok(stock.some((row) => row.source === "wanderers-guide" && row.id === 2));
     assert.ok(stock.some((row) => row.source === "pf2e" && row.id === 1));
+  } finally {
+    await close();
+  }
+});
+
+test("add_shop_item adds quantity on an existing stock line", async () => {
+  nodes.length = 0;
+  resetShopCatalogCache();
+  const { mcp, close } = await clientFor(["read", "write"]);
+  try {
+    const created = await mcp.callTool({
+      name: "create_shop",
+      arguments: { name: "Stock", generate: false, sources: ["pf2e"], books: [1] },
+    });
+    const shopId = (created.structuredContent as { shop: { id: string } }).shop.id;
+    await mcp.callTool({
+      name: "add_shop_item",
+      arguments: { shopId, items: [{ source: "pf2e", id: 1, quantity: 4 }] },
+    });
+    const merged = await mcp.callTool({
+      name: "add_shop_item",
+      arguments: { shopId, items: [{ source: "pf2e", id: 1, quantity: 2 }] },
+    });
+    assert.equal(merged.isError, undefined);
+    const line = (merged.structuredContent as { shop: { draft: { stock: { quantity: number }[] } } }).shop.draft.stock[0];
+    assert.equal(line.quantity, 6);
+  } finally {
+    await close();
+  }
+});
+
+test("update_shop reprices existing stock when markup changes", async () => {
+  nodes.length = 0;
+  resetShopCatalogCache();
+  const { mcp, close } = await clientFor(["read", "write"]);
+  try {
+    const created = await mcp.callTool({
+      name: "create_shop",
+      arguments: { name: "Marked", generate: false, sources: ["pf2e"], markup: 0, books: [1] },
+    });
+    const shopId = (created.structuredContent as { shop: { id: string } }).shop.id;
+    await mcp.callTool({ name: "add_shop_item", arguments: { shopId, source: "pf2e", itemId: 1 } });
+    const before = await mcp.callTool({ name: "get_shop", arguments: { shopId } });
+    const priceBefore = (before.structuredContent as { shop: { draft: { stock: { price: string }[] } } }).shop.draft.stock[0].price;
+    assert.equal(priceBefore, "5 sp");
+    const updated = await mcp.callTool({ name: "update_shop", arguments: { shopId, markup: 25 } });
+    assert.equal(updated.isError, undefined);
+    const priceAfter = (updated.structuredContent as { shop: { draft: { stock: { price: string }[] } } }).shop.draft.stock[0].price;
+    assert.equal(priceAfter, "6 sp 3 cp");
+  } finally {
+    await close();
+  }
+});
+
+test("search_shop_catalog marks parent potion rows as unpriced", async () => {
+  const { mcp, close } = await clientFor(["read"]);
+  try {
+    const found = await mcp.callTool({ name: "search_shop_catalog", arguments: { q: "healing", source: "pf2e" } });
+    assert.equal(found.isError, undefined);
+    const items = (found.structuredContent as { items: { id: number; priced: boolean; price: string }[] }).items;
+    const parent = items.find((row) => row.id === 2);
+    assert.ok(parent);
+    assert.equal(parent.priced, false);
+    assert.equal(parent.price, "—");
+
+    const ropes = await mcp.callTool({ name: "search_shop_catalog", arguments: { q: "rope", source: "pf2e" } });
+    const priced = (ropes.structuredContent as { items: { id: number; priced: boolean; price: string }[] }).items.find((row) => row.id === 1);
+    assert.ok(priced?.priced);
+    assert.equal(priced.price, "5 sp");
+  } finally {
+    await close();
+  }
+});
+
+test("add_shop_item warns when a catalog row has no price", async () => {
+  nodes.length = 0;
+  resetShopCatalogCache();
+  const { mcp, close } = await clientFor(["read", "write"]);
+  try {
+    const created = await mcp.callTool({
+      name: "create_shop",
+      arguments: { name: "Warn", generate: false, sources: ["pf2e"], books: [1] },
+    });
+    const shopId = (created.structuredContent as { shop: { id: string } }).shop.id;
+    const added = await mcp.callTool({ name: "add_shop_item", arguments: { shopId, source: "pf2e", itemId: 2 } });
+    const warnings = (added.structuredContent as { warnings: string[] }).warnings;
+    assert.match(warnings.join(" "), /no catalog price/);
+    assert.match(warnings.join(" "), /pf2e:2/);
   } finally {
     await close();
   }

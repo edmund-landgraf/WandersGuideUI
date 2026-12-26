@@ -34,6 +34,8 @@ const preset = z.enum([
 ]);
 const settlement = z.enum(["village", "town", "city", "metro10", "metro13", "metro16", "metro20"]);
 const rarity = z.enum(["COMMON", "UNCOMMON", "RARE", "UNIQUE"]);
+const markup = z.number().optional()
+  .describe("Price markup in percent points (25 means +25% shop prices, not 0.25). New and regenerated stock use the current markup; update_shop reprices existing lines when markup changes.");
 
 // Optional response text format. Omitted or "json" keeps the original text (label + JSON).
 const format = z.enum(["json", "markdown", "md", "html"]).optional()
@@ -90,7 +92,7 @@ export function registerShops(server: McpServer, userId: () => string) {
 
   server.registerTool("search_shop_catalog", {
     title: "Search shop catalog",
-    description: "Searches the selected shop item source: wanderers-guide, pf2e, foundry, or both (WG+PF2E). Foundry is a source filter, not a separate shop type. Each hit includes source.",
+    description: "Searches the selected shop item source: wanderers-guide, pf2e, foundry, or both (WG+PF2E). Foundry is a source filter, not a separate shop type. Each hit includes source, price (base catalog, no shop markup), and priced (false when the row has no catalog price—pick a leveled variant for potions and similar items).",
     annotations: readOnly,
     inputSchema: {
       format,
@@ -114,7 +116,7 @@ export function registerShops(server: McpServer, userId: () => string) {
       sources: z.array(source).optional(),
       rarities: z.array(rarity).optional(),
       books: z.array(z.number().int()).optional(),
-      markup: z.number().optional(),
+      markup,
       style: z.enum(["default", "homebrew-v3", "wgu"]).optional(),
       description: z.string().optional(),
       campaignId: z.number().int().nullable().optional(),
@@ -136,7 +138,7 @@ export function registerShops(server: McpServer, userId: () => string) {
       parentId: z.string().nullable().optional(),
       preset: preset.optional(),
       settlement: settlement.optional(),
-      markup: z.number().optional(),
+      markup,
       style: z.enum(["default", "homebrew-v3", "wgu"]).optional(),
       description: z.string().optional(),
       campaignId: z.number().int().nullable().optional(),
@@ -152,14 +154,14 @@ export function registerShops(server: McpServer, userId: () => string) {
 
   server.registerTool("update_shop", {
     title: "Update shop",
-    description: "Rename and patch one shop, including campaignId, books, sources, and markup. sources may include wanderers-guide, pf2e, and/or foundry.",
+    description: "Rename and patch one shop, including campaignId, books, sources, and markup (percent points; changing markup reprices every stock line from catalog). sources may include wanderers-guide, pf2e, and/or foundry.",
     annotations: writes,
     inputSchema: {
       format,
       shopId: z.string(),
       name: z.string().optional(),
       description: z.string().optional(),
-      markup: z.number().optional(),
+      markup,
       style: z.enum(["default", "homebrew-v3", "wgu"]).optional(),
       preset: preset.optional(),
       settlement: settlement.optional(),
@@ -184,7 +186,7 @@ export function registerShops(server: McpServer, userId: () => string) {
 
   server.registerTool("add_shop_item", {
     title: "Add shop item",
-    description: "Appends catalog items without replacing the rest of the stock. Pass items for several refs in one call, or source plus itemId for one. set_shop_stock replaces the whole inventory.",
+    description: "Appends catalog items without replacing the rest of the stock; quantity adds on an existing line with the same source and id. Returns a warning when a row has no catalog price. Pass items for several refs in one call, or source plus itemId for one. set_shop_stock replaces the whole inventory.",
     annotations: writes,
     inputSchema: {
       format,
