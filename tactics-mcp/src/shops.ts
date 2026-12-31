@@ -45,6 +45,8 @@ export type ShopStockRow = {
   description: string;
   source?: ShopSource | null;
   aon?: string;
+  /** Original WGUI content source, retained so importers can enforce their ruleset. */
+  contentSourceId?: number;
 };
 
 export type ShopDraft = {
@@ -370,6 +372,7 @@ function toStockRow(item: ShopStockItem, traits: CatalogTrait[], markup: number)
     description: (item.description ?? "").trim(),
     source: catalogSourceOf(item),
     aon: directShopAonUrl(item),
+    contentSourceId: item.content_source_id,
   };
 }
 
@@ -407,12 +410,19 @@ async function invokeBook(userId: string, name: string, bookId: number, id?: num
   return result;
 }
 
+export function defaultWguiShopContentSourceIds(rows: Array<{ id?: unknown; group?: unknown; name?: unknown }>): number[] {
+  return rows
+    .filter((row) => !/starfinder/i.test(`${String(row.group ?? "")} ${String(row.name ?? "")}`))
+    .map((row) => Number(row.id))
+    .filter((id) => Number.isFinite(id));
+}
+
 async function sourceIdsFor(userId: string, books?: number[]): Promise<ShopResult<number[]>> {
   if (books?.length) return ok(books);
   const sources = await invokeFunction(userId, "find-content-source", {});
   if (!sources.ok) return err(sources.code, sources.message);
   const rows = Array.isArray(sources.data) ? sources.data : [];
-  return ok(rows.map((row) => Number((row as { id?: unknown }).id)).filter((id) => Number.isFinite(id)));
+  return ok(defaultWguiShopContentSourceIds(rows as Array<{ id?: unknown; group?: unknown; name?: unknown }>));
 }
 
 async function fetchWgCatalog(userId: string, books?: number[]): Promise<ShopResult<{ items: CatalogItem[]; traits: CatalogTrait[] }>> {
