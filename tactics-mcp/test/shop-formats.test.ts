@@ -35,6 +35,9 @@ before(() => {
     const url = String(input);
     const method = (init?.method ?? "GET").toUpperCase();
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    if (/\/api\/equipment\/\d+(?:\?|$)/.test(url)) {
+      return jsonResponse({ RawText: "", Summary: "" });
+    }
     if (url.includes("/api/equipment")) {
       return jsonResponse({ rows: [], total: 0, limit: 500, offset: 0 });
     }

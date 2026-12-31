@@ -271,6 +271,11 @@ export function priceFromStatBlock(name: string, text: string) {
   return null;
 }
 
+/** PF2e list rows store a Summary that already ends in an ellipsis. */
+export function summaryIsCutOff(text: string) {
+  return /(?:\u2026|\.{3})\s*$/.test((text ?? '').trim());
+}
+
 const equipmentText = new Map<number, Promise<string>>();
 
 /** Detail text. The list endpoint only returns a summary that ends mid-sentence. */
@@ -284,6 +289,13 @@ export function fetchPf2eEquipmentText(equipmentId: number) {
   }).catch(() => '');
   equipmentText.set(equipmentId, pending);
   return pending;
+}
+
+/** Replace a truncated PF2e summary with the detail text when the catalog has it. */
+export async function hydratePf2eDescription(equipmentId: number, description: string) {
+  if (!summaryIsCutOff(description)) return description;
+  const full = await fetchPf2eEquipmentText(equipmentId);
+  return full || description;
 }
 
 export async function fetchPf2eShopCatalog() {

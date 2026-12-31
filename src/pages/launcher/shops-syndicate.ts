@@ -3,7 +3,7 @@ import { compileWgText } from '@pages/phase1/phase1-markdown';
 import { toStandard2eProse } from '@utils/foundry-text';
 import { publicPath } from '../../syndication/nodes';
 import { asShopLine, formatShopOffer, isShopFormula, shopLineQuantity, shopShelf, type SettlementId, type ShopPresetId, type ShopRarity } from './shops-generate';
-import { isPf2eShopItem, shopAonHref } from './shops-pf2e';
+import { hydratePf2eDescription, isPf2eShopItem, shopAonHref } from './shops-pf2e';
 
 export const SHOP_CONTENT_KIND = 'shop';
 export const SHOP_PUBLIC_PREFIX = '/shops/s';
@@ -61,6 +61,17 @@ export type ShopDraft = {
 
 function cardText(value: string) {
   return toStandard2eProse(compileWgText(value)).trim();
+}
+
+/** Published snapshots must carry the same full PF2e text the public shop hydrates for display. */
+export async function hydrateShopDraft(draft: ShopDraft): Promise<ShopDraft> {
+  const stock = await Promise.all(draft.stock.map(async (row) => {
+    if (row.source !== 'pf2e') return row;
+    const full = await hydratePf2eDescription(row.id, row.description);
+    if (full === row.description) return row;
+    return { ...row, description: cardText(full) };
+  }));
+  return stock.every((row, index) => row === draft.stock[index]) ? draft : { ...draft, stock };
 }
 
 export function stockSource(item: Item): ShopCatalogSource {

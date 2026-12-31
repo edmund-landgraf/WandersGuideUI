@@ -26,6 +26,9 @@ function installFetch() {
     const url = String(input);
     const method = (init?.method ?? "GET").toUpperCase();
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    if (/\/api\/equipment\/\d+(?:\?|$)/.test(url)) {
+      return jsonResponse({ RawText: "A sturdy coil of rope with full rules text.", Summary: "Aon rope" });
+    }
     if (url.includes("/api/equipment")) {
       return jsonResponse({
         rows: [

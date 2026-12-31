@@ -56,4 +56,12 @@ describe('ShopProse', () => {
     expect(plain).toContain('Open from dawn until dusk.');
     expect(prepareShopProse('<span>kept</span>')).toBe('\nkept\n');
   });
+
+  it('omits leftover Foundry Effect labels from shop cards', () => {
+    const text = "The oil's effect ends.\n\\[\\[Effect: Shielding Salve\\]\\]";
+    expect(prepareShopProse(text)).not.toContain('Effect: Shielding Salve');
+    const markup = renderToStaticMarkup(createElement(ShopProse, { text }));
+    expect(markup).toContain('The oil');
+    expect(markup).not.toContain('Effect: Shielding Salve');
+  });
 });

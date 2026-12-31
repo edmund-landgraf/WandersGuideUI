@@ -6,9 +6,16 @@ import { LauncherHeader } from './launcher-header';
 import { shopFolderPath } from './shops-folder';
 import { readGroupingsPreference, writeGroupingsPreference } from './shops-public';
 import { resolveShopPageStyle, ShopPageStyleToggle } from './shops-style';
-import { SHOP_CONTENT_KIND, shopPublicUrl, shopTraceStart, type ShopDraft } from './shops-syndicate';
+import { hydrateShopDraft, SHOP_CONTENT_KIND, shopPublicUrl, shopTraceStart, type ShopDraft } from './shops-syndicate';
 
 type ShopNode = SyndicatedNode<ShopDraft>;
+
+async function shopReadyToPublish(shop: ShopNode) {
+  if (!shop.draft) throw new Error('Nothing to publish.');
+  const draft = await hydrateShopDraft(shop.draft);
+  if (draft === shop.draft) return shop;
+  return updateOwned(shop, { draft });
+}
 
 export function ShopsLibrary({ embedded = false }: { embedded?: boolean }) {
   const [rows, setRows] = useState<ShopNode[]>([]);
@@ -372,7 +379,7 @@ function ShopTableRow({
         <div className='flex items-center gap-0.5'>
           {shop.published ? (
             <>
-              <button className='shop-action' type='button' disabled={busy} onClick={() => void run(() => updateOwnedSnapshot(shop), 'Snapshot updated. The public link is unchanged.')}>
+              <button className='shop-action' type='button' disabled={busy} onClick={() => void run(async () => updateOwnedSnapshot(await shopReadyToPublish(shop)), 'Snapshot updated. The public link is unchanged.')}>
                 Update
               </button>
               <button className='shop-action' type='button' disabled={busy} onClick={() => void run(() => unpublishOwned(shop), 'Unpublished. The public link is off.')}>
@@ -380,7 +387,7 @@ function ShopTableRow({
               </button>
             </>
           ) : (
-            <button className='shop-action' type='button' disabled={busy} onClick={() => void run(() => publishOwned(shop), 'Published.')}>
+            <button className='shop-action' type='button' disabled={busy} onClick={() => void run(async () => publishOwned(await shopReadyToPublish(shop)), 'Published.')}>
               Publish
             </button>
           )}

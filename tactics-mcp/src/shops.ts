@@ -190,6 +190,37 @@ function parseTraitNames(value: string | null | undefined) {
   return (value ?? "").split(",").map((name) => name.trim()).filter(Boolean);
 }
 
+function summaryIsCutOff(text: string) {
+  return /(?:\u2026|\.{3})\s*$/.test((text ?? "").trim());
+}
+
+const pf2eEquipmentText = new Map<number, Promise<string>>();
+
+async function fetchPf2eEquipmentText(equipmentId: number) {
+  const cached = pf2eEquipmentText.get(equipmentId);
+  if (cached) return cached;
+  const pending = characterFetch(`${pf2eApi()}/api/equipment/${equipmentId}`, { signal: AbortSignal.timeout(8000) }).then(async (response) => {
+    if (!response.ok) return "";
+    const row = (await response.json()) as { RawText?: string | null; RawMD?: string | null; Summary?: string | null };
+    return (row.RawText || row.RawMD || row.Summary || "").trim();
+  }).catch(() => "");
+  pf2eEquipmentText.set(equipmentId, pending);
+  return pending;
+}
+
+async function hydratePf2eStock(stock: ShopStockRow[]) {
+  return Promise.all(stock.map(async (row) => {
+    if (row.source !== "pf2e" || !summaryIsCutOff(row.description)) return row;
+    const full = await fetchPf2eEquipmentText(row.id);
+    return full ? { ...row, description: full } : row;
+  }));
+}
+
+async function hydrateShopDraft(draft: ShopDraft): Promise<ShopDraft> {
+  const stock = await hydratePf2eStock(draft.stock ?? []);
+  return stock.every((row, index) => row === draft.stock[index]) ? draft : { ...draft, stock };
+}
+
 function mapPf2eRow(row: Pf2eEquipmentRow): CatalogItem {
   const names = parseTraitNames(row.Traits);
   return {
@@ -351,6 +382,7 @@ const catalogInflight = new Map<string, Promise<ShopResult<{ items: CatalogItem[
 export function resetShopCatalogCache() {
   catalogCache.clear();
   catalogInflight.clear();
+  pf2eEquipmentText.clear();
 }
 
 function asCatalogItems(data: unknown): CatalogItem[] {
@@ -577,6 +609,7 @@ export async function getPublishedShop(userId: string, token: string) {
   const row = asNode(found.data) as unknown as { name?: string; snapshot?: ShopDraft; published_at?: string | null } | null;
   const payload = Array.isArray(found.data) ? (found.data[0] as typeof row) : row;
   if (!payload?.snapshot) return err("NOT_FOUND", "Published shop not found.");
+  const snapshot = await hydrateShopDraft(payload.snapshot);
   const folderLookup = await rest(
     userId,
     "GET",
@@ -589,7 +622,7 @@ export async function getPublishedShop(userId: string, token: string) {
   const origin = publicAssetOrigin();
   return ok({
     name: payload.name,
-    snapshot: payload.snapshot,
+    snapshot,
     publishedAt: payload.published_at ?? null,
     publicUrl: `${origin}/shops/s/${encodeURIComponent(token)}`,
     folder,
@@ -670,8 +703,9 @@ async function generateStock(userId: string, draft: ShopDraft, avoidIds?: Set<nu
     asSize(draft.size),
     draft.rarities ? new Set(draft.rarities) : undefined,
   );
+  const stock = await hydratePf2eStock(lines.map((line) => toStockRow(line, catalog.data.traits, draft.markup)));
   return ok({
-    draft: { ...draft, size: asSize(draft.size, lines.length), stock: lines.map((line) => toStockRow(line, catalog.data.traits, draft.markup)) },
+    draft: { ...draft, size: asSize(draft.size, stock.length), stock },
     ...(catalog.data.warning ? { warning: catalog.data.warning } : {}),
   });
 }
@@ -708,6 +742,8 @@ export async function createShop(userId: string, input: {
     if (!generated.ok) return generated;
     draft = generated.data.draft;
     createWarning = generated.data.warning;
+  } else if (draft.stock.length) {
+    draft = await hydrateShopDraft(draft);
   }
   const inserted = await rest(userId, "POST", "syndicated_nodes", {
     user_id: userId,
@@ -967,7 +1003,7 @@ async function resolveRefs(userId: string, refs: { source: ShopSource; id: numbe
     if (ref.description) row.description = ref.description;
     stock.push(row);
   }
-  return ok(stock);
+  return ok(await hydratePf2eStock(stock));
 }
 
 function stockRowRef(row: ShopStockRow) {
@@ -1124,10 +1160,12 @@ export async function publishShop(userId: string, shopId: string) {
   if (!loaded.ok) return loaded;
   const node = loaded.data;
   if (node.kind !== "entry" || node.draft == null) return err("VALIDATION_ERROR", "Nothing to publish.");
+  const draft = await hydrateShopDraft(node.draft);
   return saveNode(userId, node, {
     published: true,
     public_token: node.public_token ?? mintPublicToken(),
-    snapshot: node.draft,
+    draft,
+    snapshot: draft,
     published_at: new Date().toISOString(),
   });
 }

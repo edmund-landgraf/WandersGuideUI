@@ -32,6 +32,21 @@ describe('WG / wiki condition links', () => {
     const out = renderProse('are \\[\\[Concealed\\]\\].');
     expect(out).toContain('[concealed](<link_condition_concealed>)');
   });
+
+  it('drops Foundry Effect stubs instead of leaving the effect name', () => {
+    const escaped = toStandard2eProse("The oil's effect ends.\n\\[\\[Effect: Shielding Salve\\]\\]");
+    expect(escaped).toContain("The oil's effect ends.");
+    expect(escaped).not.toContain('Effect: Shielding Salve');
+    expect(escaped).not.toContain('[[');
+
+    const wiki = toStandard2eProse("The oil's effect ends.\n[[Effect: Shielding Salve]]");
+    expect(wiki).not.toContain('Effect: Shielding Salve');
+
+    const uuid = toStandard2eProse('Gain the benefit. @UUID[Compendium.pf2e.equipment-effects.Item.Shielding Salve]{Effect: Shielding Salve}');
+    expect(uuid).toContain('Gain the benefit.');
+    expect(uuid).not.toContain('Effect: Shielding Salve');
+    expect(uuid).not.toContain('@UUID');
+  });
 });
 
 describe('action symbol markup', () => {

@@ -33,7 +33,7 @@ import {
   type ShopRarity,
   type ShopStockItem,
 } from './shops-generate';
-import { fetchPf2eEquipmentText, fetchPf2eShopCatalog, isPf2eShopItem, mergeShopCatalog, pf2eTraits, shopAonHref, shopAonIndex } from './shops-pf2e';
+import { fetchPf2eShopCatalog, hydratePf2eDescription, isPf2eShopItem, mergeShopCatalog, pf2eTraits, shopAonHref, shopAonIndex } from './shops-pf2e';
 import { ShopPopout } from './shop-popout';
 import { collectShopCards, loadShopFoundryLookup, shopExportHtml, shopFoundryManifest, type ShopFoundryLookup } from './shops-export';
 import { formatShopPushResult, pushShopManifestToFoundry, shopManifestSkipped, shopPushResultFailed } from './shops-foundry-push';
@@ -1087,9 +1087,9 @@ function ShopsPage() {
                         ...(drawFromPf2e ? (['pf2e'] as const) : []),
                       ];
                       const described = await Promise.all(stock.map(async (item) => {
-                        if (!isPf2eShopItem(item) || !/(?:\u2026|\.{3})\s*$/.test(item.description.trim())) return item;
-                        const full = await fetchPf2eEquipmentText(Math.abs(item.id));
-                        return full ? { ...item, description: full } : item;
+                        if (!isPf2eShopItem(item)) return item;
+                        const full = await hydratePf2eDescription(Math.abs(item.id), item.description);
+                        return full === item.description ? item : { ...item, description: full };
                       }));
                       const draft = shopDraft(preset, settlement, described, traits, markup, pageStyle, shopDescription, {
                         sources,

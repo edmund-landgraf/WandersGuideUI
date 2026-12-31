@@ -25,6 +25,7 @@ export function toStandard2eProse(text: string): string {
   if (!text) return text;
   let out = convertActionSymbolMarkup(text);
   out = unescapeWikiBrackets(out);
+  out = dropFoundryEffectStubs(out);
   out = convertHtmlAnchors(out);
   out = convertUuidEnrichers(out);
   out = convertCheckEnrichers(out);
@@ -35,6 +36,7 @@ export function toStandard2eProse(text: string): string {
   out = resolveAonLinksInMarkdown(out);
   out = toWgMarkdownLinks(out);
   out = formatPaizoEntryProse(out);
+  out = dropTrailingFoundryEffectLabel(out);
   return out;
 }
 
@@ -228,9 +230,28 @@ function resolveAonLinksInMarkdown(text: string): string {
 
 function convertUuidEnrichers(text: string): string {
   return text.replace(/@(?:UUID|Compendium)\[([^\]]+)\](?:\{([^}]+)\})?/g, (_full, path: string, display?: string) => {
+    if (isFoundryEffectStub(path, display)) return '';
     const raw = (display ?? path.split('.').pop() ?? path).trim();
     return styleConditionOrPlain(raw);
   });
+}
+
+/** Foundry `[[Effect: Name]]` and `@UUID[…equipment-effects…]` are item-granted effect pointers, not rules text. */
+function dropFoundryEffectStubs(text: string): string {
+  return text
+    .replace(/\[\[Effect:\s*[^\]]+\]\](?:\{[^}]+\})?/gi, '')
+    .replace(/@(?:UUID|Compendium)\[[^\]]+\]\{Effect:\s*[^}]+\}/gi, '')
+    .replace(/@(?:UUID|Compendium)\[[^\]]*(?:equipment-effects|ItemEffect)[^\]]*\](?:\{[^}]+\})?/gi, '');
+}
+
+function isFoundryEffectStub(path: string, display?: string): boolean {
+  if (/^Effect:\s+/i.test(display ?? '')) return true;
+  return /(?:equipment-effects|ItemEffect)/i.test(path);
+}
+
+/** A dangling `Effect: Shielding Salve` line is the unwrapped stub, not a Paizo Effect clause. */
+function dropTrailingFoundryEffectLabel(text: string): string {
+  return text.replace(/(?:\n+|^)\s*Effect:\s+[^\n.!?]+$/i, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trimEnd();
 }
 
 function convertCheckEnrichers(text: string): string {

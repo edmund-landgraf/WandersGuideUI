@@ -41,10 +41,18 @@ function installFetch() {
     }
     const method = (init?.method ?? "GET").toUpperCase();
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    const equipmentId = /\/api\/equipment\/(\d+)(?:\?|$)/.exec(url)?.[1];
+    if (equipmentId) {
+      return jsonResponse({
+        EquipmentId: Number(equipmentId),
+        RawText: equipmentId === "1" ? "A sturdy coil of rope with full rules text." : "Full PF2e item text.",
+        Summary: "Truncated …",
+      });
+    }
     if (url.includes("/api/equipment")) {
       return jsonResponse({
         rows: [
-          { EquipmentId: 1, AonUrl: "https://2e.aonprd.com/Equipment.aspx?ID=1234", Name: "AoN Rope", Level: 0, Rarity: "common", Traits: "", ItemCategory: "adventuring gear", ItemSubcategory: null, SourceBook: "Core", Summary: "Aon rope", PriceCp: 50, BulkText: "L", WeaponGroup: null, WeaponCategory: null, WeaponType: null, ArmorCategory: null, ArmorGroupText: null, Hands: null, AmmunitionText: null },
+          { EquipmentId: 1, AonUrl: "https://2e.aonprd.com/Equipment.aspx?ID=1234", Name: "AoN Rope", Level: 0, Rarity: "common", Traits: "", ItemCategory: "adventuring gear", ItemSubcategory: null, SourceBook: "Core", Summary: "A sturdy coil of rope …", PriceCp: 50, BulkText: "L", WeaponGroup: null, WeaponCategory: null, WeaponType: null, ArmorCategory: null, ArmorGroupText: null, Hands: null, AmmunitionText: null },
           { EquipmentId: 2, Name: "Healing Potion", Level: 1, Rarity: "common", Traits: "", ItemCategory: "potion", ItemSubcategory: null, SourceBook: "Core", Summary: "Base potion row", PriceCp: null, BulkText: "L", WeaponGroup: null, WeaponCategory: null, WeaponType: null, ArmorCategory: null, ArmorGroupText: null, Hands: null, AmmunitionText: null },
         ],
         total: 2,
@@ -166,6 +174,13 @@ test("create, rename, resize, add and remove shop lines from both catalogs", asy
     assert.ok(stock.some((row) => row.source === "wanderers-guide" && row.id === 1));
     assert.ok(stock.some((row) => row.source === "pf2e" && row.id === 1));
     assert.equal((stock.find((row) => row.source === "pf2e") as { aon?: string }).aon, "https://2e.aonprd.com/Equipment.aspx?ID=1234");
+    assert.equal((stock.find((row) => row.source === "pf2e") as { description?: string }).description, "A sturdy coil of rope with full rules text.");
+    const publishedWithRope = await mcp.callTool({ name: "publish_shop", arguments: { shopId: shop.id } });
+    const ropeToken = (publishedWithRope.structuredContent as { shop: { public_token: string } }).shop.public_token;
+    const publishedRopeShop = await mcp.callTool({ name: "get_published_shop", arguments: { token: ropeToken } });
+    const publishedRope = ((publishedRopeShop.structuredContent as { snapshot: { stock: { name: string; description: string }[] } }).snapshot.stock)
+      .find((row) => row.name === "AoN Rope");
+    assert.equal(publishedRope?.description, "A sturdy coil of rope with full rules text.");
     const keys = (withBoth.structuredContent as { stockKeys: string[] }).stockKeys;
     assert.ok(keys.some((key) => key === "wanderers-guide:1" || key === "wanderers-guide:1:formula"));
     assert.ok(keys.includes("pf2e:1"));

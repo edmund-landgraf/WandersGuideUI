@@ -7,7 +7,7 @@ import { getConditionByName } from '@conditions/condition-handler';
 import { compileWgText } from '@pages/phase1/phase1-markdown';
 import { normalizeMarkdownTables, resolveAonHref, toStandard2eProse } from '@utils/foundry-text';
 import { ShopPopout } from './shop-popout';
-import { fetchPf2eEquipmentText, fillMissingShopAon, fillMissingShopPrices, loadShopAonIndex, loadShopPriceIndex, priceFromStatBlock } from './shops-pf2e';
+import { fetchPf2eEquipmentText, fillMissingShopAon, fillMissingShopPrices, loadShopAonIndex, loadShopPriceIndex, priceFromStatBlock, summaryIsCutOff } from './shops-pf2e';
 import { listOwned, readPublic, readPublicFolder } from '../../syndication/store';
 import { folderShopVariant, levelSpan, ownerFolderDirectory, publicFolderDirectory, type FolderDirectory } from './shops-folder';
 import { LauncherHeader } from './launcher-header';
@@ -401,10 +401,6 @@ function StockName({ row, homebrew = false, variant, inGp = false }: { row: Shop
     )}
     </span>
   );
-}
-
-function summaryIsCutOff(text: string) {
-  return /(?:\u2026|\.{3})\s*$/.test(text.trim());
 }
 
 function useShopItemText(row: ShopStockRow) {
