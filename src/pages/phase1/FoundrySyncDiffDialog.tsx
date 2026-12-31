@@ -34,15 +34,17 @@ type Props = {
 
 function stampLabel(catalog: FoundryReverseCatalog | null): string {
   if (!catalog) return 'Mapping lookup is unavailable.';
-  if (catalog.stale) return 'Using the checked-in reverse JSON fallback. That file is stale.';
   const stamp = catalog.stamp;
-  if (!stamp) return 'Live mapping lookup from vps-unwh.';
-  return [
-    stamp.pf2eVersion ? `PF2e ${stamp.pf2eVersion}` : null,
-    stamp.matchCatalogPf2eVersion ? `catalog ${stamp.matchCatalogPf2eVersion}` : null,
-    stamp.matchCatalogGeneratedAt ? `catalog ${stamp.matchCatalogGeneratedAt}` : null,
-    stamp.wgSnapshotCapturedAt ? `WG snapshot ${stamp.wgSnapshotCapturedAt}` : null,
-  ].filter(Boolean).join(' · ');
+  const parts = [
+    catalog.stale ? 'Checked-in reverse JSON fallback' : 'Live mapping lookup from vps-unwh',
+    catalog.generatedAt ? `generated ${catalog.generatedAt}` : null,
+    stamp?.pf2eVersion ? `PF2e ${stamp.pf2eVersion}` : null,
+    stamp?.matchCatalogPf2eVersion ? `catalog ${stamp.matchCatalogPf2eVersion}` : null,
+    stamp?.matchCatalogGeneratedAt ? `catalog ${stamp.matchCatalogGeneratedAt}` : null,
+    stamp?.wgSnapshotCapturedAt ? `WG snapshot ${stamp.wgSnapshotCapturedAt}` : null,
+    catalog.stale ? 'live lookup was unavailable' : null,
+  ];
+  return parts.filter(Boolean).join(' · ');
 }
 
 export function FoundrySyncDiffDialog({ accessToken, characterId, onClose, onDone }: Props) {

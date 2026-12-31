@@ -16,6 +16,7 @@ export type FoundryReverseCatalog = {
   lookup: FoundryReverseLookup;
   rows: ReverseRow[];
   stamp: FoundryReverseStamp | null;
+  generatedAt: string | null;
   stale: boolean;
   source: 'vps-unwh' | 'fallback-json';
 };
@@ -98,12 +99,17 @@ async function readJsonFallback(): Promise<FoundryReverseCatalog | null> {
   try {
     const response = await fetch('/data/foundry-wg-reverse.json');
     if (!response.ok) return null;
-    const body = await response.json() as { rows?: ReverseRow[] };
+    const body = await response.json() as {
+      rows?: ReverseRow[];
+      stamp?: FoundryReverseStamp;
+      generatedAt?: string;
+    };
     if (!body?.rows) return null;
     return {
       lookup: indexReverseRows(body.rows),
       rows: body.rows,
-      stamp: null,
+      stamp: body.stamp ?? null,
+      generatedAt: typeof body.generatedAt === 'string' ? body.generatedAt : null,
       stale: true,
       source: 'fallback-json',
     };
@@ -126,6 +132,7 @@ async function readLiveCatalog(): Promise<FoundryReverseCatalog | null> {
       lookup: indexReverseRows(body.rows),
       rows: body.rows,
       stamp: body.stamp ?? null,
+      generatedAt: null,
       stale: false,
       source: 'vps-unwh',
     };
