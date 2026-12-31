@@ -1924,6 +1924,7 @@ function FoundryPushListener({ userId, onPushed }: { userId: string; onPushed: (
     let stopped = false;
     const listen = async () => {
       while (!stopped && !controller.signal.aborted) {
+        let requestId: string | undefined;
         try {
           const job = await foundryRelayInbox<{ type?: string; requestId?: string; combat?: FoundryPushCombat }>(
             foundryRelayUrl(),
@@ -1932,6 +1933,7 @@ function FoundryPushListener({ userId, onPushed }: { userId: string; onPushed: (
             controller.signal,
           );
           if (job.type !== 'combat' || !job.combat || !job.requestId) continue;
+          requestId = job.requestId;
           const characters = await phase1Request<Character[]>('find-character', { user_id: userId });
           const encounters = await phase1Request<Encounter[]>('find-encounter', { user_id: userId });
           const result = await applyFoundryCombatPush({
@@ -1941,17 +1943,31 @@ function FoundryPushListener({ userId, onPushed }: { userId: string; onPushed: (
             encounters: (encounters ?? []).filter((item) => item.campaign_id == null),
           });
           await foundryRelayInboxResult(foundryRelayUrl(), stored.origin, stored.code, {
-            requestId: job.requestId,
+            requestId,
             ok: true,
             encounterId: result.encounter.id,
             message: result.message,
             linkedActorIds: result.linkedActorIds,
           });
+          requestId = undefined;
           setStatus(result.message);
           if (result.encounter.id != null && result.encounter.id !== -1) onPushed(result.encounter.id);
         } catch (error) {
           if (controller.signal.aborted) return;
-          setStatus(error instanceof Error ? error.message : 'Wanderer\'s Guide did not answer.');
+          const message = error instanceof Error ? error.message : 'Wanderer\'s Guide did not answer.';
+          if (requestId) {
+            try {
+              await foundryRelayInboxResult(foundryRelayUrl(), stored.origin, stored.code, {
+                requestId,
+                ok: false,
+                message,
+              });
+            } catch {
+              // Foundry times out on its own if the result cannot be posted.
+            }
+          }
+          setStatus(message);
+          await new Promise((resolve) => setTimeout(resolve, 1000));
         }
       }
     };
