@@ -2,12 +2,21 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
 import { setCharacterFetch } from "../src/character-client.js";
-import { addShopItem, type ShopNode } from "../src/shops.js";
+import { addShopItem, defaultWguiShopContentSourceIds, type ShopNode } from "../src/shops.js";
 
 afterEach(() => {
   setCharacterFetch(null);
   delete process.env.WG_ACCESS_TOKEN;
   delete process.env.SUPABASE_URL;
+});
+
+test("default shop catalog excludes every Starfinder content source", () => {
+  assert.deepEqual(defaultWguiShopContentSourceIds([
+    { id: 1, name: "Pathfinder Player Core", group: "pathfinder-core" },
+    { id: 579, name: "Starfinder Player Core", group: "starfinder-core" },
+    { id: 900, name: "Tech Core", group: "starfinder-core" },
+    { id: 42, name: "Custom PF2", group: "homebrew" },
+  ]), [1, 42]);
 });
 
 test("batch shop append resolves items and traits one book at a time, preserving existing stock", async () => {
