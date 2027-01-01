@@ -223,6 +223,7 @@ async function hydrateShopDraft(draft: ShopDraft): Promise<ShopDraft> {
   return stock.every((row, index) => row === draft.stock[index]) ? draft : { ...draft, stock };
 }
 
+/** List rows ship a truncated `Summary`. Hydrate via `hydratePf2eCatalogItems` / `hydratePf2eStock` before display or publish. */
 function mapPf2eRow(row: Pf2eEquipmentRow): CatalogItem {
   const names = parseTraitNames(row.Traits);
   return {
@@ -489,8 +490,12 @@ function upstreamFailure(label: string, error: unknown): ShopErr {
   return err("UPSTREAM_UNAVAILABLE", `${label} at ${pf2eApi()}: ${detail}`, true);
 }
 
+const UNPRICED_CATALOG_NOTE =
+  "No catalog price on this base row; pick a priced leveled variant (for example Healing Potion (Minor)) instead.";
+
 function catalogHit(item: CatalogItem) {
   const price = formatShopPrice(item.price, 0);
+  const priced = price !== "—";
   return {
     id: catalogIdOf(item),
     name: item.name,
@@ -499,8 +504,18 @@ function catalogHit(item: CatalogItem) {
     group: item.group,
     source: catalogSourceOf(item),
     price,
-    priced: price !== "—",
+    priced,
+    description: item.description ?? "",
+    ...(priced ? {} : { note: UNPRICED_CATALOG_NOTE }),
   };
+}
+
+async function hydratePf2eCatalogItems(items: CatalogItem[]): Promise<CatalogItem[]> {
+  return Promise.all(items.map(async (item) => {
+    if (catalogSourceOf(item) !== "pf2e" || !summaryIsCutOff(item.description ?? "")) return item;
+    const full = await fetchPf2eEquipmentText(catalogIdOf(item));
+    return full ? { ...item, description: full } : item;
+  }));
 }
 
 async function searchPf2e(query: string): Promise<ShopResult<ReturnType<typeof catalogHit>[]>> {
@@ -510,8 +525,8 @@ async function searchPf2e(query: string): Promise<ShopResult<ReturnType<typeof c
     const response = await characterFetch(`${pf2eApi()}/api/equipment?${params}`, { signal: AbortSignal.timeout(8000) });
     if (!response.ok) return err("UPSTREAM_UNAVAILABLE", `PF2E equipment API returned ${response.status}`, response.status >= 500);
     const page = (await response.json()) as { rows?: Pf2eEquipmentRow[] };
-    const items = (page.rows ?? []).map(mapPf2eRow).map(catalogHit);
-    return ok(items);
+    const items = await hydratePf2eCatalogItems((page.rows ?? []).map(mapPf2eRow));
+    return ok(items.map(catalogHit));
   } catch (error) {
     return upstreamFailure("PF2E equipment search", error);
   }
@@ -850,7 +865,13 @@ export async function updateShop(userId: string, shopId: string, patch: {
   const markupChanged = patch.markup !== undefined && patch.markup !== node.draft.markup;
   let stock = node.draft.stock ?? [];
   if (markupChanged && stock.length) {
-    const repriced = await repriceStockRows(userId, stock, nextMarkup, patch.books ?? node.draft.books);
+    const repriced = await repriceStockRows(
+      userId,
+      stock,
+      node.draft.markup,
+      nextMarkup,
+      patch.books ?? node.draft.books,
+    );
     if (!repriced.ok) return repriced;
     stock = repriced.data;
   }
@@ -1024,13 +1045,28 @@ function stockRowRef(row: ShopStockRow) {
   };
 }
 
-async function repriceStockRows(userId: string, stock: ShopStockRow[], markup: number, books?: number[]) {
-  const resolved = await resolveRefs(userId, stock.map(stockRowRef), markup, books);
-  if (!resolved.ok) return resolved;
-  const byKey = new Map(resolved.data.map((row) => [lineKey(row.source, row.id, row.group === "FORMULA"), row]));
+async function repriceStockRows(
+  userId: string,
+  stock: ShopStockRow[],
+  oldMarkup: number,
+  nextMarkup: number,
+  books?: number[],
+) {
+  const refs = stock.map(stockRowRef);
+  const atOld = await resolveRefs(userId, refs, oldMarkup, books);
+  if (!atOld.ok) return atOld;
+  const atNew = await resolveRefs(userId, refs, nextMarkup, books);
+  if (!atNew.ok) return atNew;
+  const oldByKey = new Map(atOld.data.map((row) => [lineKey(row.source, row.id, row.group === "FORMULA"), row]));
+  const newByKey = new Map(atNew.data.map((row) => [lineKey(row.source, row.id, row.group === "FORMULA"), row]));
   return ok(stock.map((row) => {
-    const fresh = byKey.get(lineKey(row.source, row.id, row.group === "FORMULA"));
+    const key = lineKey(row.source, row.id, row.group === "FORMULA");
+    const expectedOld = oldByKey.get(key);
+    const fresh = newByKey.get(key);
     if (!fresh) return row;
+    // Stock rows store a formatted price string, not an override flag. Treat a mismatch
+    // against the catalog price at the previous markup as a manual override and keep it.
+    if (expectedOld && row.price !== expectedOld.price) return row;
     return { ...fresh, quantity: row.quantity };
   }));
 }

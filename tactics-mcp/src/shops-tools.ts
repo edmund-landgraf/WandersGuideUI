@@ -92,7 +92,7 @@ export function registerShops(server: McpServer, userId: () => string) {
 
   server.registerTool("search_shop_catalog", {
     title: "Search shop catalog",
-    description: "Searches the selected shop item source: wanderers-guide, pf2e, foundry, or both (WG+PF2E). Foundry is a source filter, not a separate shop type. Each hit includes source, price (base catalog, no shop markup), and priced (false when the row has no catalog price—pick a leveled variant for potions and similar items).",
+    description: "Searches the selected shop item source: wanderers-guide, pf2e, foundry, or both (WG+PF2E). Foundry is a source filter, not a separate shop type. Each hit includes source, price (base catalog, no shop markup), priced (false when the row has no catalog price), a note pointing to priced leveled variants when unpriced, and a hydrated description (full PF2e text when the list Summary is truncated).",
     annotations: readOnly,
     inputSchema: {
       format,
@@ -154,7 +154,7 @@ export function registerShops(server: McpServer, userId: () => string) {
 
   server.registerTool("update_shop", {
     title: "Update shop",
-    description: "Rename and patch one shop, including campaignId, books, sources, and markup (percent points; changing markup reprices every stock line from catalog). sources may include wanderers-guide, pf2e, and/or foundry.",
+    description: "Rename and patch one shop, including campaignId, books, sources, and markup (percent points; changing markup reprices catalog-priced stock lines and leaves manually overridden prices unchanged). sources may include wanderers-guide, pf2e, and/or foundry.",
     annotations: writes,
     inputSchema: {
       format,
