@@ -53,6 +53,9 @@
           <tr><td><code>wgui-ext-roll-initiative</code></td><td>Rolls initiative on the server for empty values or for everyone listed, then appends one log row. A second browser cannot overwrite the roll. The GM only.</td></tr>
           <tr><td><code>wgui-ext-patch-campaign-notes</code></td><td>Updates shared campaign notes when a player is allowed to edit them.</td></tr>
           <tr><td><code>wgui-ext-find-campaign-notes</code></td><td>Returns the notes the sharing flag allows.</td></tr>
+          <tr><td><code>wgui-ext-save-encounter</code></td><td>Saves one owned encounter with a revision check so a stale roster write cannot overwrite a newer fight.</td></tr>
+          <tr><td><code>create-versatile-heritage</code></td><td>Inserts or updates a versatile heritage. heritage_id must be a heritage ability block in the same source that is not already linked.</td></tr>
+          <tr><td><code>create-content-update</code></td><td>Inserts a PENDING homebrew change proposal. It does not write the content row. Discord notify failure does not fail the insert.</td></tr>
           <tr><td><code>wgui-export-character</code></td><td>Exports your character as JSON or PDF.</td></tr>
         </tbody>
       </table>

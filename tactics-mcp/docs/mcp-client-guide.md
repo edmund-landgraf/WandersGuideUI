@@ -23,7 +23,7 @@ WGUI campaign UI (vite app, PM2 "wgui")   +   WG character builder/sheet
 - **What it is:** `tactics-mcp` is the MCP server inside the WanderersGuideUI repo (package name `tactics-mcp`, server name `wgui-tactics`). It describes itself as "Encounter and character data for the GM. Mostly read-only, with scoped writes."
 - **It's separate from AMBA.** Don't point WG clients at AMBA's bridge.
 - **Production:** `https://wgui.wandersguide.site/mcp`. PM2 runs it as `wgui-mcp` from the `tactics-mcp` folder on port 3104. The campaign UI itself runs as the PM2 process `wgui`.
-- **Tools:** there are 120: 50 need the `read` scope and 70 need `write`. 20 encounter tools require `view: "gm"`. The current list is `docs/mcp-tool-directory-95.md` (the filename keeps the old count; the heading is 120). The Appendix is an earlier snapshot.
+- **Tools:** there are 122: 51 need the `read` scope and 71 need `write`. 20 encounter tools require `view: "gm"`. The current list is `docs/mcp-tool-directory-95.md` (the filename keeps the old count; the heading is 122). The Appendix is an earlier snapshot. The live page is `/ai-agents/tools`.
 - **Image uploads:** use the `attachment` field for `upload_image`, or the `portraitAttachment` / `backgroundAttachment` fields for `set_character_art`. Compressed WebP is recommended for artwork. These attachment fields accept files up to 2 MB. Do not send a full image as `data`, `portraitData`, or `backgroundData` over remote MCP: the complete JSON request body is limited to 64 KiB, including base64 expansion and JSON overhead. Use base64 only for very small images or trusted local stdio.
 - **Two transports:**
   - Streamable HTTP at `/mcp`, from `src/http.ts`.
@@ -500,7 +500,7 @@ Run `join_campaign` with `characterId` and the GM's `joinKey`. **Never echo the 
 
 1. `wgui_ext_hb_find_content_source` to find your homebrew source id. Creating one needs Patreon tier 2.
 2. `wgui_ext_hb_find_creature` (`name`) to check for an existing creature or copy an official one's shape.
-3. `wgui_ext_hb_create_creature` with a `record`: no id inserts a new creature, and an id updates that one.
+3. `wgui_ext_hb_create_creature` with a `record`: no id inserts a new creature, and an id updates that one. A successful insert returns the row; success with no row is an error (usually a unique/uuid collision). For versatile heritage, create an `ability_block` with `type: heritage` first and pass that `heritage_id`.
 4. `wgui_ext_hb_delete_content` (`id`, `type: "creature"`) removes it. This is destructive, so confirm first.
 5. Use `wgui_ext_hb_create_content_update` to propose a change to existing content. It creates a PENDING proposal.
 

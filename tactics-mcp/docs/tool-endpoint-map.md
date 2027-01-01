@@ -74,6 +74,8 @@ These eight tools are on the same `wgui-mcp` process. They post to the stock Wan
 
 ## Account
 
+`wgui_ext_hb_create_*` posts the matching `create-*` function. `wgui_ext_hb_create_versatile_heritage` and `wgui_ext_hb_create_content_update` use the WGUI overlays of those functions when the functions stack was started with `npm run stack:restart`. Stock handlers can swallow unique violations as success-with-no-row; the overlays return an error instead.
+
 `ensure_public_user`, `join_campaign`, `patch_encounter_dice`, `create_character`, `set_books`, `set_identity`, `choose`, `delete_character`, `add_spell`, `remove_spell`, and `set_spells` require the `write` scope. The other tools in this server require `read`, including `export_character`, `get_character_row`, `list_options`, `list_open_choices`, and `list_spell_options`. A token that only has `read` still calls the lookup tools and is rejected, before the handler, on every write.
 
 | Tool | What it reads |

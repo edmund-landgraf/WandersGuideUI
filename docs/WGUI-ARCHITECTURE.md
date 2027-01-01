@@ -2066,7 +2066,7 @@ published?: boolean,
 
 #### 90. `wgui_ext_hb_create_content_source`
 
-Upserts a content-source row with create-content-source. A record with id updates that row; omit id (or -1) to insert. Requires a public user with Patreon tier 2; that error is returned as-is.
+Upserts a content-source row with create-content-source. A record with id updates that row; omit id (or -1) to insert. Server-owned keys and columns the handler does not write are stripped. A successful insert always returns the created row; success with no row is an error. Requires a public user with Patreon tier 2; that error is returned as-is.
 
 ```ts
 wgui_ext_hb_create_content_source(args: { record: { [key: string]: any } }): Promise<unknown>;
@@ -2096,7 +2096,7 @@ integer // minimum: -9007199254740991, maximum: 9007199254740991
 
 #### 92. `wgui_ext_hb_create_trait`
 
-Upserts a trait row with create-trait. A record with id updates that row; omit id (or -1) to insert.
+Upserts a trait row with create-trait. A record with id updates that row; omit id (or -1) to insert. Server-owned keys and columns the handler does not write are stripped. A successful insert always returns the created row; success with no row is an error.
 
 ```ts
 wgui_ext_hb_create_trait(args: { record: { [key: string]: any } }): Promise<unknown>;
@@ -2131,7 +2131,7 @@ prerequisites?: string[],
 
 #### 94. `wgui_ext_hb_create_ability_block`
 
-Upserts a ability-block row with create-ability-block. A record with id updates that row; omit id (or -1) to insert.
+Upserts a ability-block row with create-ability-block. A record with id updates that row; omit id (or -1) to insert. Server-owned keys and columns the handler does not write are stripped. A successful insert always returns the created row; success with no row is an error.
 
 ```ts
 wgui_ext_hb_create_ability_block(args: { record: { [key: string]: any } }): Promise<unknown>;
@@ -2160,7 +2160,7 @@ integer // minimum: -9007199254740991, maximum: 9007199254740991
 
 #### 96. `wgui_ext_hb_create_ancestry`
 
-Upserts a ancestry row with create-ancestry. A record with id updates that row; omit id (or -1) to insert.
+Upserts a ancestry row with create-ancestry. A record with id updates that row; omit id (or -1) to insert. Server-owned keys and columns the handler does not write are stripped. A successful insert always returns the created row; success with no row is an error.
 
 ```ts
 wgui_ext_hb_create_ancestry(args: { record: { [key: string]: any } }): Promise<unknown>;
@@ -2189,7 +2189,7 @@ integer // minimum: -9007199254740991, maximum: 9007199254740991
 
 #### 98. `wgui_ext_hb_create_background`
 
-Upserts a background row with create-background. A record with id updates that row; omit id (or -1) to insert.
+Upserts a background row with create-background. A record with id updates that row; omit id (or -1) to insert. Server-owned keys and columns the handler does not write are stripped. A successful insert always returns the created row; success with no row is an error.
 
 ```ts
 wgui_ext_hb_create_background(args: { record: { [key: string]: any } }): Promise<unknown>;
@@ -2218,7 +2218,7 @@ integer // minimum: -9007199254740991, maximum: 9007199254740991
 
 #### 100. `wgui_ext_hb_create_class`
 
-Upserts a class row with create-class. A record with id updates that row; omit id (or -1) to insert.
+Upserts a class row with create-class. A record with id updates that row; omit id (or -1) to insert. Server-owned keys and columns the handler does not write are stripped. A successful insert always returns the created row; success with no row is an error.
 
 ```ts
 wgui_ext_hb_create_class(args: { record: { [key: string]: any } }): Promise<unknown>;
@@ -2248,7 +2248,7 @@ dedication_feat_id?: integer, // minimum: -9007199254740991, maximum: 9007199254
 
 #### 102. `wgui_ext_hb_create_archetype`
 
-Upserts a archetype row with create-archetype. A record with id updates that row; omit id (or -1) to insert.
+Upserts a archetype row with create-archetype. A record with id updates that row; omit id (or -1) to insert. Server-owned keys and columns the handler does not write are stripped. A successful insert always returns the created row; success with no row is an error.
 
 ```ts
 wgui_ext_hb_create_archetype(args: { record: { [key: string]: any } }): Promise<unknown>;
@@ -2278,7 +2278,7 @@ heritage_id?: integer, // minimum: -9007199254740991, maximum: 9007199254740991
 
 #### 104. `wgui_ext_hb_create_versatile_heritage`
 
-Upserts a versatile-heritage row with create-versatile-heritage. A record with id updates that row; omit id (or -1) to insert.
+Upserts a versatile-heritage row with create-versatile-heritage. A record with id updates that row; omit id (or -1) to insert. Server-owned keys and columns the handler does not write are stripped. A successful insert always returns the created row; success with no row is an error. heritage_id must be an ability_block of type heritage in this source that is not already linked; do not reuse an official heritage_id. trait_id is optional.
 
 ```ts
 wgui_ext_hb_create_versatile_heritage(args: { record: { [key: string]: any } }): Promise<unknown>;
@@ -2308,7 +2308,7 @@ class_id?: integer, // minimum: -9007199254740991, maximum: 9007199254740991
 
 #### 106. `wgui_ext_hb_create_class_archetype`
 
-Upserts a class-archetype row with create-class-archetype. A record with id updates that row; omit id (or -1) to insert.
+Upserts a class-archetype row with create-class-archetype. A record with id updates that row; omit id (or -1) to insert. Server-owned keys and columns the handler does not write are stripped. A successful insert always returns the created row; success with no row is an error.
 
 ```ts
 wgui_ext_hb_create_class_archetype(args: { record: { [key: string]: any } }): Promise<unknown>;
@@ -2338,7 +2338,7 @@ integer // minimum: -9007199254740991, maximum: 9007199254740991
 
 #### 108. `wgui_ext_hb_create_item`
 
-Upserts a item row with create-item. A record with id updates that row; omit id (or -1) to insert.
+Upserts a item row with create-item. A record with id updates that row; omit id (or -1) to insert. Server-owned keys and columns the handler does not write are stripped. A successful insert always returns the created row; success with no row is an error.
 
 ```ts
 wgui_ext_hb_create_item(args: { record: { [key: string]: any } }): Promise<unknown>;
@@ -2368,7 +2368,7 @@ integer // minimum: -9007199254740991, maximum: 9007199254740991
 
 #### 110. `wgui_ext_hb_create_language`
 
-Upserts a language row with create-language. A record with id updates that row; omit id (or -1) to insert.
+Upserts a language row with create-language. A record with id updates that row; omit id (or -1) to insert. Server-owned keys and columns the handler does not write are stripped. A successful insert always returns the created row; success with no row is an error.
 
 ```ts
 wgui_ext_hb_create_language(args: { record: { [key: string]: any } }): Promise<unknown>;
@@ -2400,7 +2400,7 @@ type?: "creature" | "hazard",
 
 #### 112. `wgui_ext_hb_create_creature`
 
-Upserts a creature row with create-creature. A record with id updates that row; omit id (or -1) to insert.
+Upserts a creature row with create-creature. A record with id updates that row; omit id (or -1) to insert. Server-owned keys and columns the handler does not write are stripped. A successful insert always returns the created row; success with no row is an error.
 
 ```ts
 wgui_ext_hb_create_creature(args: { record: { [key: string]: any } }): Promise<unknown>;
@@ -2433,7 +2433,7 @@ integer // minimum: -9007199254740991, maximum: 9007199254740991
 
 #### 114. `wgui_ext_hb_create_spell`
 
-Upserts a spell row with create-spell. A record with id updates that row; omit id (or -1) to insert.
+Upserts a spell row with create-spell. A record with id updates that row; omit id (or -1) to insert. Server-owned keys and columns the handler does not write are stripped. A successful insert always returns the created row; success with no row is an error.
 
 ```ts
 wgui_ext_hb_create_spell(args: { record: { [key: string]: any } }): Promise<unknown>;
@@ -2461,7 +2461,7 @@ created?: { from?: string, to?: string },
 
 #### 116. `wgui_ext_hb_create_content_update`
 
-Inserts a PENDING proposal with create-content-update. The function sets user_id and status; it does not write the content row.
+Inserts a PENDING proposal with create-content-update. The function sets user_id and status; it does not write the content row. type is a content slug (trait, item, spell, class, archetype, versatile-heritage, class-archetype, ability-block, creature, ancestry, background, language, content-source). action is CREATE, UPDATE, or DELETE. CREATE requires data.name; UPDATE and DELETE require ref_id or data.id. Discord notification failure does not fail the insert.
 
 ```ts
 wgui_ext_hb_create_content_update(args: {

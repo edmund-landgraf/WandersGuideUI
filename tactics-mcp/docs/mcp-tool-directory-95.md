@@ -1,6 +1,6 @@
 The filename keeps the old "95" count. This file is the current catalog. The count in the heading matches `tools/list` from `createTacticsMcpServer`.
 
-Checked Dec 8, 2026 against `READ_TOOLS` / `WRITE_TOOLS` in `src/server.ts`.
+Checked Jan 1, 2027 against `READ_TOOLS` / `WRITE_TOOLS` in `src/server.ts`. Homebrew create tools strip server-owned keys, return the inserted row, and treat success-with-no-row as an error (`create-versatile-heritage` and `create-content-update` overlays on the functions stack).
 
 **122 tools: 51 require `read`, 71 require `write`.** `tools/list` returns every tool for any token; scope is enforced at call time. The 20 encounter tools marked **GM** require `view: "gm"`. Groups: campaign / encounter / combat (27), character (37), homebrew `wgui_ext_hb_*` (30), shops (18), campaign/encounter writes (10), plus the remaining campaign tools in the first section. Supersedes [mcp-tool-directory.md](./mcp-tool-directory.md) (61 tools, Oct 27). See [adr-oauth.md](./adr-oauth.md).
 
@@ -82,7 +82,7 @@ Common encounter params: `campaignId`, `encounterId`, and for per-combatant tool
 
 ## Homebrew (30: 15 read, 15 write)
 
-Create tools upsert: a `record` with `id` updates, omit `id` (or -1) to insert. Find tools take an optional `query` object limited to the filters the matching find-* function reads, and return official rows too.
+Create tools upsert: a `record` with `id` updates, omit `id` (or -1) to insert. Server-owned keys (`created_at`, `updated_at`, `uuid`, `search_tsv`, `version`) and columns the matching `create-*` handler does not write are stripped. A successful insert always returns the created row; success with no row is an error (usually a unique/uuid collision). Find tools take an optional `query` object limited to the filters the matching find-* function reads, and return official rows too.
 
 | Tool | Scope | What it does / returns | Required params |
 | --- | --- | --- | --- |
@@ -101,20 +101,20 @@ Create tools upsert: a `record` with `id` updates, omit `id` (or -1) to insert. 
 | `wgui_ext_hb_find_spell` | read | Spell rows | none |
 | `wgui_ext_hb_find_content_update` | read | Content update proposals (by state, user, date) | none |
 | `wgui_ext_hb_get_content_source_stats` | read | Source row and subscriber count | `content_source_id` |
-| `wgui_ext_hb_create_content_source` | write | Upsert content source (needs Patreon tier 2) | `record` |
-| `wgui_ext_hb_create_trait` | write | Upsert trait | `record` |
-| `wgui_ext_hb_create_ability_block` | write | Upsert ability block | `record` |
+| `wgui_ext_hb_create_content_source` | write | Upsert content source. Requires a public user with Patreon tier 2 | `record` |
+| `wgui_ext_hb_create_trait` | write | Upsert trait. Strips unused columns; empty insert is an error | `record` |
+| `wgui_ext_hb_create_ability_block` | write | Upsert ability block (heritage blocks used by versatile heritage live here, `type: heritage`) | `record` |
 | `wgui_ext_hb_create_ancestry` | write | Upsert ancestry | `record` |
 | `wgui_ext_hb_create_background` | write | Upsert background | `record` |
 | `wgui_ext_hb_create_class` | write | Upsert class | `record` |
 | `wgui_ext_hb_create_archetype` | write | Upsert archetype | `record` |
-| `wgui_ext_hb_create_versatile_heritage` | write | Upsert versatile heritage | `record` |
+| `wgui_ext_hb_create_versatile_heritage` | write | Upsert versatile heritage. `heritage_id` must be an ability_block of type heritage in this source that is not already linked; do not reuse an official heritage_id. `trait_id` is optional | `record` |
 | `wgui_ext_hb_create_class_archetype` | write | Upsert class archetype | `record` |
 | `wgui_ext_hb_create_item` | write | Upsert item | `record` |
 | `wgui_ext_hb_create_language` | write | Upsert language | `record` |
 | `wgui_ext_hb_create_creature` | write | Upsert creature | `record` |
 | `wgui_ext_hb_create_spell` | write | Upsert spell | `record` |
-| `wgui_ext_hb_create_content_update` | write | Insert a PENDING change proposal (does not write the content row) | `type`, `action`, `data`, `content_source_id` |
+| `wgui_ext_hb_create_content_update` | write | Insert a PENDING proposal. Does not write the content row. `type` is a content slug; `action` is CREATE/UPDATE/DELETE. CREATE needs `data.name`; UPDATE/DELETE need `ref_id` or `data.id`. Discord notify failure does not fail the insert | `type`, `action`, `data`, `content_source_id` (`ref_id` optional) |
 | `wgui_ext_hb_delete_content` | write | Delete a homebrew content row (character/campaign/encounter rejected) | `id`, `type` |
 
 ## Campaign and encounter create / update (10: 3 read, 7 write)
@@ -153,7 +153,7 @@ Saved shops live in `syndicated_nodes` with `content_kind: shop`. Each stock lin
 | `list_shops` | read | Owned folders and entries; list omits stock descriptions | none |
 | `get_shop` | read | One owned draft plus stock line keys. `shopUrl` is `/shops?id=`; `publicUrl` is `/shops/s/{token}` when published | `shopId` |
 | `get_published_shop` | read | Snapshot from `syndicated_public` | `token` |
-| `search_shop_catalog` | read | WG, PF2E, and/or Foundry equipment hits with `source`, base `price`, and `priced` | none (`q`, `source`) |
+| `search_shop_catalog` | read | WG, PF2E, and/or Foundry equipment hits with `source`, base `price` (no shop markup), `priced`, a note for unpriced leveled variants, and full PF2e text when the list Summary is truncated | none (`q`, `source`) |
 | `search_foundry_shop_items` | read | Active Foundry equipment. Use each result's `wgId` with `source=foundry` | none (`q`, `limit`, `formulas`) |
 | `create_shop` | write | Insert entry and return `shopUrl`. `generate` (default true) stocks from catalogs within the settlement level cap. Optional `preset`, `settlement`, `size` (1–500), `sources`, `rarities`, `books`, `markup` (percent points, e.g. 25 = +25%) | `name` |
 | `create_foundry_shop` | write | Creates a shop whose stock is exactly the given Foundry rows (`wgId` from `search_foundry_shop_items`) | `name`, `items` |
