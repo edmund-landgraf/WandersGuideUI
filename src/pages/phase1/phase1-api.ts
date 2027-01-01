@@ -1,5 +1,6 @@
 import type { Campaign, Character, Encounter } from '@schemas/content';
 import { supabase, supabaseInvokeHeaders } from '../../supabase-client';
+import { isMissingPublicUserMessage } from '../../../supabase/wgui-ext/_wgui-ext/public-user-profile';
 import { parseCopyEncounterManifest } from './phase1-campaign-copy-manifest';
 import { encounterSaveBody, verifyEncounterSave, type EncounterSavePatch } from './phase1-encounter-revision';
 
@@ -61,14 +62,14 @@ function isMissingEdgeFunction(error: unknown, functionName: string): boolean {
   const message = error instanceof Error ? error.message : String(error);
   if (!message.startsWith(functionName + ':')) return false;
   const detail = message.slice(functionName.length + 2);
-  if (/user not found/i.test(detail)) return false;
+  if (isMissingPublicUserMessage(detail)) return false;
   return /404|function not found|requested function|failed to send a request to the edge function/i.test(detail);
 }
 
 /**
  * Auth can leave a session without a `public_user` row. Stock create-campaign then
- * returns "User not found". Swallow only a missing endpoint so an older stack can still
- * try the stock write; real ensure failures must surface.
+ * returns "Sign in again to create a campaign." Swallow only a missing endpoint so an
+ * older stack can still try the stock write; real ensure failures must surface.
  */
 export async function ensurePhase1PublicUser(accessToken?: string): Promise<void> {
   try {

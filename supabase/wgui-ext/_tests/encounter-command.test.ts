@@ -1,5 +1,6 @@
 import { assertEquals } from 'https://deno.land/std@0.203.0/assert/mod.ts';
 import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.7.1';
+import { creatureRequiredColumns, encounterRequiredColumns } from '../_wgui-ext/seed-defaults.ts';
 
 const SUPABASE_URL = Deno.env.get('PUBLIC_SUPABASE_URL') ?? Deno.env.get('SUPABASE_URL') ?? 'http://127.0.0.1:54321';
 const SERVICE_ROLE_KEY = Deno.env.get('SERVICE_ROLE_KEY') ?? Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -69,6 +70,7 @@ Deno.test({
       user_id: gm.id,
       campaign_id: camp.id,
       name: 'wgui-command-encounter',
+      ...encounterRequiredColumns(),
       meta_data: { party_level: 1, party_size: 0, untouched: true },
       combatants: {
         list: [{
@@ -177,6 +179,7 @@ Deno.test({
       user_id: gm.id,
       campaign_id: camp.id,
       name: 'wgui-initiative-encounter',
+      ...encounterRequiredColumns(),
       meta_data: { party_level: 1, party_size: 0 },
       combatants: {
         list: [
@@ -261,6 +264,7 @@ Deno.test({
       level: -1,
       hp_current: 0,
       hp_temp: 0,
+      ...creatureRequiredColumns(),
       ...(source.data?.id ? { content_source_id: source.data.id } : {}),
       operations: [{ data: { variable: 'MAX_HEALTH_BONUS', value: 16 } }],
       details: { description: 'test', conditions: [] },
@@ -274,6 +278,7 @@ Deno.test({
       user_id: gm.id,
       campaign_id: camp.id,
       name: 'wgui-creature-encounter',
+      ...encounterRequiredColumns(),
       meta_data: { party_level: 1, party_size: 0 },
       combatants: {
         list: [{
@@ -347,7 +352,7 @@ Deno.test({
     const outsider = await user();
     const camp = await campaign(gm.id);
     const seeded = await admin.from('encounter').insert({
-      user_id: gm.id,campaign_id:camp.id,name:'revision fixture',icon:'combat',color:'#359fdf',
+      user_id: gm.id,campaign_id:camp.id,name:'revision fixture',...encounterRequiredColumns({ icon:'combat', color:'#359fdf' }),
       meta_data:{description:'keep'},combatants:{list:[]},
     }).select().single();
     if (seeded.error || !seeded.data) throw seeded.error ?? new Error('fixture seed failed');
