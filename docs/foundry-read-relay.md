@@ -2,7 +2,7 @@
 
 The character import dialog reads one world through this process. It does not call `/modules/foundry-wanderersguide-import/export/characters`. A Foundry module runs in the browser and cannot register that route. This process also does not fetch the world URL the user typed. That URL is only the label that ties a browser request to a connected world.
 
-Nothing here writes an actor, a character, or a combat. Content matching is unchanged.
+Reads stay pull-only (`ask` / `wait` / `respond`). A Foundry combat-tracker button can also post a scrubbed combat on the same session. The signed-in Wanderer's Guide page that is waiting on `/foundry-relay/v1/inbox` writes the encounter. The relay does not create characters or encounters itself.
 
 ## Run
 
@@ -33,19 +33,20 @@ The connection code is the shared secret. It is not printed and it is not placed
 
 ## What the module must add
 
-`foundry-wanderersguide-import` does not do this yet. Until it does, a real Foundry world will not appear in the dialog. The tests in `server/foundry-relay.test.mjs` speak this contract with a fixture. They are not a live world.
+`foundry-wanderersguide-import` long-polls `/foundry-relay/v1/wait` while a GM world is connected, and posts a combat on `/foundry-relay/v1/push`. The tests in `server/foundry-relay.test.mjs` speak this contract with a fixture. They are not a live world.
 
 While the world is open, and only for a GM client:
 
 1. `POST /foundry-relay/v1/connect` with JSON `{ "code", "worldId", "origin" }`. `code` is 16 to 128 characters. `origin` is `http://localhost:30000` or the hosted origin, with no path, user, or query. `worldId` is `game.world.id` (`game.world.id` in the browser client). The response is `{ "session", "worldId" }`. Keep `session` in memory for the wait calls. Do not log either secret. A second connect with the same code and the same origin and world replaces the session, which is how a reload recovers. A second connect that changes the world or the origin is rejected while the first session is still inside its 60 second lifetime. `game.user.isGM` is checked in the module before connect. This relay does not see the Foundry user.
 2. `POST /foundry-relay/v1/wait` with header `X-WGI-Relay-Session`. The body is empty. The reply is `{ "type": "idle" }`, `{ "type": "list", "requestId" }`, or `{ "type": "actor", "requestId", "actorId" }`. Wait again after each reply.
 3. `POST /foundry-relay/v1/respond` with the same header and `{ "requestId", "ok": true, "worldId", "characters" }` or `{ "requestId", "ok": true, "worldId", "actor" }`. A refused code is `{ "ok": false, "status": 401 or 403, "worldId" }`.
+4. `POST /foundry-relay/v1/push` with the same session header and a scrubbed combat. A missing or mismatched session is `401`. Wanderer's Guide receives that combat on `POST /foundry-relay/v1/inbox` (`{ "code", "origin" }`) as `{ "type": "combat", "requestId", "combat" }`, then posts `POST /foundry-relay/v1/inbox-result` with `{ "code", "origin", "requestId", "ok", "encounterId", "message", "linkedActorIds" }`. The Foundry button waits on that result. The code is not logged and is not put in a URL.
 
 `characters` rows are `{ id, name, level, ancestry, className }`. `worldId` on the row, when present, must be this world. `actor` is that one character actor: fields, embedded items, and `flags.pf2e.rulesSelections`. The module reads those with the browser APIs `game.world.id`, `game.actors`, and the actor’s items and flags. It does not register a Foundry server route.
 
 Omit biography, GM notes, and other users' secret text before the response is built. The relay also deletes `system.details.biography` and every flag except `flags.pf2e.rulesSelections`. Those values are not stored as tagged leftovers. They are dropped on purpose so a secret note cannot sit on the Wanderer's Guide character. Everything else on the actor is what the importer plans, including leftover leaves. List columns other than id, name, level, ancestry, className, and world id are not returned.
 
-Do not add or edit actors on these calls. Encounter list, combat read, link, and sync patch stay in `docs/foundry-encounter-sync-module.md` and are not served here.
+Do not add or edit actors on wait/respond. A combat push may include a player actor snapshot the first time; later pushes send fight state only. The signed-in page imports missing PCs, looks up catalog creatures by exact name, and creates or updates a standalone encounter (`campaign_id` null) keyed by Foundry world id and combat id. Encounter list, combat read, link, and sync patch stay in `docs/foundry-encounter-sync-module.md` and are not served here.
 
 ## Checks
 
