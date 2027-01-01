@@ -118,6 +118,7 @@ export async function handleShopApi(
   if (method === "POST" && path === "/api/shops") {
     if (!need(scopes, "write", res)) return;
     const name = typeof body?.name === "string" ? body.name : "";
+    // body.markup is percent points (25 = +25%), not a fraction.
     answer(await createShop(userId, { ...body, name } as Parameters<typeof createShop>[1]), 201);
     return;
   }
@@ -143,6 +144,7 @@ export async function handleShopApi(
       : body && Object.prototype.hasOwnProperty.call(body, "parent")
         ? (body.parent as string | null)
         : undefined;
+    // body.markup is percent points (25 = +25%). Changing it reprices catalog-priced stock.
     answer(await updateShop(userId, shopId, { ...(body ?? {}), parentId }));
     return;
   }

@@ -351,21 +351,44 @@ test("update_shop reprices existing stock when markup changes", async () => {
   }
 });
 
+test("update_shop keeps a manually overridden price when markup changes", async () => {
+  nodes.length = 0;
+  resetShopCatalogCache();
+  const { mcp, close } = await clientFor(["read", "write"]);
+  try {
+    const created = await mcp.callTool({
+      name: "create_shop",
+      arguments: { name: "Override", generate: false, sources: ["pf2e"], markup: 0, books: [1] },
+    });
+    const shopId = (created.structuredContent as { shop: { id: string } }).shop.id;
+    await mcp.callTool({ name: "add_shop_item", arguments: { shopId, source: "pf2e", itemId: 1 } });
+    await mcp.callTool({ name: "update_shop_item", arguments: { shopId, key: "pf2e:1", price: "12 gp" } });
+    const updated = await mcp.callTool({ name: "update_shop", arguments: { shopId, markup: 25 } });
+    const line = (updated.structuredContent as { shop: { draft: { stock: { price: string }[] } } }).shop.draft.stock[0];
+    assert.equal(line.price, "12 gp");
+  } finally {
+    await close();
+  }
+});
+
 test("search_shop_catalog marks parent potion rows as unpriced", async () => {
   const { mcp, close } = await clientFor(["read"]);
   try {
     const found = await mcp.callTool({ name: "search_shop_catalog", arguments: { q: "healing", source: "pf2e" } });
     assert.equal(found.isError, undefined);
-    const items = (found.structuredContent as { items: { id: number; priced: boolean; price: string }[] }).items;
+    const items = (found.structuredContent as { items: { id: number; priced: boolean; price: string; note?: string }[] }).items;
     const parent = items.find((row) => row.id === 2);
     assert.ok(parent);
     assert.equal(parent.priced, false);
     assert.equal(parent.price, "—");
+    assert.match(parent.note ?? "", /leveled variant/i);
 
     const ropes = await mcp.callTool({ name: "search_shop_catalog", arguments: { q: "rope", source: "pf2e" } });
-    const priced = (ropes.structuredContent as { items: { id: number; priced: boolean; price: string }[] }).items.find((row) => row.id === 1);
+    const priced = (ropes.structuredContent as { items: { id: number; priced: boolean; price: string; description?: string; note?: string }[] }).items.find((row) => row.id === 1);
     assert.ok(priced?.priced);
     assert.equal(priced.price, "5 sp");
+    assert.equal(priced.note, undefined);
+    assert.equal(priced.description, "A sturdy coil of rope with full rules text.");
   } finally {
     await close();
   }

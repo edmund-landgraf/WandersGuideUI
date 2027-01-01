@@ -158,7 +158,7 @@ Saved shops live in `syndicated_nodes` with `content_kind: shop`. Each stock lin
 | `create_shop` | write | Insert entry and return `shopUrl`. `generate` (default true) stocks from catalogs within the settlement level cap. Optional `preset`, `settlement`, `size` (1–500), `sources`, `rarities`, `books`, `markup` (percent points, e.g. 25 = +25%) | `name` |
 | `create_foundry_shop` | write | Creates a shop whose stock is exactly the given Foundry rows (`wgId` from `search_foundry_shop_items`) | `name`, `items` |
 | `create_shop_folder` | write | Root folder | `name` |
-| `update_shop` | write | Rename and patch draft, including `campaignId`, `settlement`, `books`, `sources`, and `markup` (reprices stock when markup changes) | `shopId` |
+| `update_shop` | write | Rename and patch draft, including `campaignId`, `settlement`, `books`, `sources`, and `markup` (percent points; reprices catalog-priced stock when markup changes, keeps manual price overrides) | `shopId` |
 | `resize_shop` | write | Regenerates stock to `size` 1–500, down-weighting the previous lines, still capped by settlement | `shopId`, `size` |
 | `add_shop_item` | write | Appends catalog items; quantity adds on duplicate lines. Warns on price-less catalog rows. `items` for several refs, or `source` plus `itemId` for one | `shopId`, plus `items` or `source`+`itemId` |
 | `update_shop_item` | write | Quantity and/or price on a line key | `shopId`, `key` |
