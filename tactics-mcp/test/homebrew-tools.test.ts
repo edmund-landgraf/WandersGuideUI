@@ -107,7 +107,8 @@ test("homebrew tools find, create, reject a blocked delete type, and enforce sco
       const created = await client.callTool({ name: toolName(`create-${slug}`), arguments: { record } });
       assert.equal(created.isError, undefined, toolName(`create-${slug}`));
       assert.deepEqual(calls.at(-1)?.url, `http://127.0.0.1:8000/functions/v1/create-${slug}`);
-      assert.deepEqual(calls.at(-1)?.body, record);
+      assert.equal((calls.at(-1)?.body as { id?: unknown }).id, undefined);
+      assert.equal((calls.at(-1)?.body as { name?: string }).name, `hb-${slug}`);
       assert.match(JSON.stringify(created.structuredContent), /"id":77/);
     }
 
@@ -167,6 +168,55 @@ test("homebrew tools find, create, reject a blocked delete type, and enforce sco
     assert.equal(denied.isError, true);
     assert.equal(textOf(denied), "MCP token missing scope write for wgui_ext_hb_create_item.");
     assert.equal(calls.length, before);
+
+    granted.scopes = ["read", "write"];
+    setCharacterFetch(async (input, init) => {
+      const url = String(input);
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      calls.push({ url, body });
+      return jsonResponse({ status: "success", data: null });
+    });
+
+    const silentHeritage = await client.callTool({
+      name: "wgui_ext_hb_create_versatile_heritage",
+      arguments: {
+        record: {
+          name: "Tool Testing Heritage Minimal",
+          content_source_id: 922,
+          description: "coverage throwaway",
+          rarity: "COMMON",
+          heritage_id: 20733,
+          trait_id: 1512,
+        },
+      },
+    });
+    assert.equal(silentHeritage.isError, true);
+    assert.match(textOf(silentHeritage), /reported success with no row/);
+    assert.equal((silentHeritage.structuredContent as { code?: string }).code, "CREATE_EMPTY");
+
+    const silentBackground = await client.callTool({
+      name: "wgui_ext_hb_create_background",
+      arguments: { record: { name: "Cloned", content_source_id: 922, operations: [{ type: "x" }] } },
+    });
+    assert.equal(silentBackground.isError, true);
+    assert.equal((silentBackground.structuredContent as { code?: string }).code, "CREATE_EMPTY");
+
+    const beforeValidation = calls.length;
+    const badUpdateType = await client.callTool({
+      name: "wgui_ext_hb_create_content_update",
+      arguments: { type: "Trait", action: "CREATE", data: { name: "x" }, content_source_id: 922 },
+    });
+    assert.equal(badUpdateType.isError, true);
+    assert.match(textOf(badUpdateType), /at type/);
+
+    const missingName = await client.callTool({
+      name: "wgui_ext_hb_create_content_update",
+      arguments: { type: "trait", action: "CREATE", data: { description: "no name" }, content_source_id: 922 },
+    });
+    assert.equal(missingName.isError, true);
+    assert.match(textOf(missingName), /data\.name/);
+    assert.equal((missingName.structuredContent as { field?: string }).field, "data.name");
+    assert.equal(calls.length, beforeValidation);
   } finally {
     await client.close();
     await server.close();
