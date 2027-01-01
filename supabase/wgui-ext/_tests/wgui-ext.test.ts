@@ -18,6 +18,8 @@
 
 import { assert, assertEquals } from 'https://deno.land/std@0.203.0/assert/mod.ts';
 import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.7.1';
+import { encounterRequiredColumns } from '../_wgui-ext/seed-defaults.ts';
+import { MISSING_PUBLIC_USER_CREATE_CAMPAIGN_MESSAGE } from '../_wgui-ext/public-user-profile.ts';
 
 const SUPABASE_URL =
   Deno.env.get('PUBLIC_SUPABASE_URL') ?? Deno.env.get('SUPABASE_URL') ?? 'http://127.0.0.1:54321';
@@ -165,8 +167,7 @@ async function seedEncounter(ownerId: string, campaignId: number, characterIds: 
       user_id: ownerId,
       campaign_id: campaignId,
       name: `wgui-ext-enc-${crypto.randomUUID().slice(0, 8)}`,
-      icon: 'sword',
-      color: '#ff0000',
+      ...encounterRequiredColumns({ icon: 'sword', color: '#ff0000' }),
       meta_data: { party_level: 1, party_size: characterIds.length },
       combatants: {
         list: [
@@ -463,7 +464,7 @@ Deno.test({
 
       const missing = await callFunction('create-campaign', { name: 'should-fail' }, { token: user.jwt });
       assertEquals(missing.body?.status, 'error');
-      assertEquals(missing.body?.message, 'User not found');
+      assertEquals(missing.body?.message, MISSING_PUBLIC_USER_CREATE_CAMPAIGN_MESSAGE);
 
       const ensured = await callFunction('wgui-ext-ensure-public-user', {}, { token: user.jwt });
       assertEquals(ensured.body?.status, 'success');

@@ -4,28 +4,18 @@ import type { PublicUser } from '../_shared/content';
 import { connect, createServiceClient, fetchData } from '../_shared/helpers.ts';
 import { HttpError } from '../_shared/http-errors.ts';
 import { requireCallerId } from '../_wgui-ext/shared.ts';
-
-function displayNameFromAuthUser(user: {
-  email?: string | null;
-  user_metadata?: Record<string, unknown> | null;
-}): string {
-  const meta = user.user_metadata ?? {};
-  const named = [meta.display_name, meta.name, meta.full_name]
-    .find((value) => typeof value === 'string' && value.trim() !== '') as string | undefined;
-  if (named) return named.trim();
-  const email = user.email?.split('@')[0];
-  return email && email.trim() ? email.trim() : 'Unknown User';
-}
+import { displayNameFromAuthUser } from '../_wgui-ext/public-user-profile.ts';
 
 /**
  * Create the caller's `public_user` row if Auth created an account without one.
  *
- * `create-campaign` / `create-character` look up that row and return "User not found"
- * when it is missing. Direct REST insert was revoked (migration 20260905010000); the
- * remaining path is the Auth trigger in wanderers-guide `data/auth-trigger.sql`. Accounts
- * created before that trigger was applied, or on a stack that never loaded it, can sign
- * in but cannot create campaigns. This endpoint inserts the same default row the trigger
- * would have, via the service-role client, for the already-authenticated caller.
+ * `create-campaign` looks up that row and returns "Sign in again to create a campaign."
+ * when it is missing (`create-character` may still say "User not found"). Direct REST
+ * insert was revoked (migration 20260905010000); the remaining path is the Auth trigger
+ * in wanderers-guide `data/auth-trigger.sql`. Accounts created before that trigger was
+ * applied, or on a stack that never loaded it, can sign in but cannot create campaigns.
+ * This endpoint inserts the same default row the trigger would have, via the
+ * service-role client, for the already-authenticated caller.
  */
 serve(async (req: Request) => {
   return await connect(req, async (client, _body, token) => {

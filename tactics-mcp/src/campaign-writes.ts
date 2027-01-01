@@ -295,7 +295,7 @@ export function registerCampaignWrites(server: McpServer, userId: () => string) 
     "create_campaign",
     {
       title: "Create campaign",
-      description: "Creates a campaign with stock create-campaign. The caller is the owner. Same defaults as the Phase 1 campaign page. Call ensure_public_user first if create-campaign says the user was not found.",
+      description: "Creates a campaign with stock create-campaign. The caller is the owner. Same defaults as the Phase 1 campaign page. Call ensure_public_user first if create-campaign says to sign in again to create a campaign.",
       annotations: writes,
       inputSchema: {
         name: z.string().optional(),

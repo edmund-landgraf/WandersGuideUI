@@ -119,7 +119,7 @@ export function registerCatalog(server: McpServer, userId: () => string, allowLo
     "ensure_public_user",
     {
       title: "Ensure account profile",
-      description: "Create the caller's public_user row when sign-in succeeded but campaign or character creation says the user was not found. Idempotent: an existing profile is returned unchanged. Call this before create-campaign or create-character only after that missing-profile error. It does not create a campaign or a character.",
+      description: "Create the caller's public_user row when sign-in succeeded but campaign creation says to sign in again, or character creation says the user was not found. Idempotent: an existing profile is returned unchanged. Call this before create-campaign or create-character only after that missing-profile error. It does not create a campaign or a character.",
       annotations: writes,
     },
     async () => {
