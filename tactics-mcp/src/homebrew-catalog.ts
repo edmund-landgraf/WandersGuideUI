@@ -2,6 +2,14 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
 import { invokeFunction, type InvokeResult } from "./character-client.js";
+import {
+  CONTENT_UPDATE_ACTIONS,
+  CONTENT_UPDATE_TYPES,
+  createReturnedNoRow,
+  emptyCreateMessage,
+  sanitizeCreateRecord,
+  validateContentUpdateInput,
+} from "./homebrew-create.js";
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const writes = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
@@ -66,9 +74,12 @@ function textResult(text: string, structuredContent: Record<string, unknown>, is
   };
 }
 
-function respond(fn: string, result: InvokeResult) {
+function respond(fn: string, result: InvokeResult, body?: Record<string, unknown>) {
   if (!result.ok) {
     return textResult(result.message, { code: result.code, retryable: false, ...(result.data ? { data: result.data } : {}) }, true);
+  }
+  if (fn.startsWith("create-") && body && createReturnedNoRow(body, result.data)) {
+    return textResult(emptyCreateMessage(fn), { code: "CREATE_EMPTY", retryable: false, data: null }, true);
   }
   const count = Array.isArray(result.data) ? `${result.data.length} row(s)` : result.data == null ? "no data" : "ok";
   return textResult(`${fn}: ${count}`, { data: result.data ?? null });
@@ -150,7 +161,7 @@ async function call(userId: () => string, fn: string, body: Record<string, unkno
       const warning = creatureLookupWarning(ordered, titles, body.name);
       return textResult(`${fn}: ${ordered.length} row(s)${warning ? ` — ${warning}` : ""}`, { data: ordered, ...(warning ? { warning } : {}) });
     }
-    return respond(fn, result);
+    return respond(fn, result, body);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Homebrew call failed.";
     return textResult(message, { code: "INTERNAL_ERROR", retryable: true }, true);
@@ -172,15 +183,22 @@ export function registerHomebrew(server: McpServer, userId: () => string) {
     );
 
     const createFn = `create-${slug}`;
+    const extra =
+      slug === "versatile-heritage"
+        ? " heritage_id must be an ability_block of type heritage that is not already linked to another versatile heritage — clone or create that block in this source; do not reuse an official heritage_id. trait_id is optional (a trait is created when omitted)."
+        : slug === "content-source"
+          ? " Requires a public user with Patreon tier 2; that error is returned as-is."
+          : "";
     server.registerTool(
       toolName(createFn),
       {
         title: `Create or update ${slug}`,
-        description: `Upserts a ${slug} row with ${createFn}. A record with id updates that row; omit id (or -1) to insert.${slug === "content-source" ? " Requires a public user with Patreon tier 2; that error is returned as-is." : ""}`,
+        description: `Upserts a ${slug} row with ${createFn}. A record with id updates that row; omit id (or -1) to insert. Server-owned keys (created_at, updated_at, uuid, search_tsv, version) and columns ${createFn} does not write are stripped. A successful insert always returns the created row; success with no row is returned as an error.${extra}`,
         annotations: writes,
         inputSchema: { record: z.record(z.string(), z.unknown()) },
       },
-      async (args: { record: Record<string, unknown> }) => call(userId, createFn, args.record),
+      async (args: { record: Record<string, unknown> }) =>
+        call(userId, createFn, sanitizeCreateRecord(slug, args.record)),
     );
   }
 
@@ -206,24 +224,29 @@ export function registerHomebrew(server: McpServer, userId: () => string) {
     "wgui_ext_hb_create_content_update",
     {
       title: "Propose a content update",
-      description: "Inserts a PENDING proposal with create-content-update. The function sets user_id and status; it does not write the content row.",
+      description: `Inserts a PENDING proposal with create-content-update. The function sets user_id and status; it does not write the content row. type must be one of: ${CONTENT_UPDATE_TYPES.join(", ")}. action must be one of: ${CONTENT_UPDATE_ACTIONS.join(", ")}. data is the proposed content row: CREATE requires data.name; UPDATE and DELETE require ref_id or data.id of the existing row. Discord notification failure does not fail the insert.`,
       annotations: writes,
       inputSchema: {
-        type: z.string(),
-        action: z.enum(["UPDATE", "CREATE", "DELETE"]),
-        data: z.record(z.string(), z.unknown()),
+        type: z.enum(CONTENT_UPDATE_TYPES),
+        action: z.enum(CONTENT_UPDATE_ACTIONS),
+        data: z.record(z.string(), z.unknown()).describe("Proposed content row. CREATE: include name and the fields that type uses. UPDATE: include id plus changed fields. DELETE: include id."),
         content_source_id: z.number().int(),
         ref_id: z.number().int().optional(),
       },
     },
-    async (args: { type: string; action: string; data: Record<string, unknown>; content_source_id: number; ref_id?: number }) =>
-      call(userId, "create-content-update", {
-        type: args.type,
-        action: args.action,
-        data: args.data,
-        content_source_id: args.content_source_id,
-        ...(args.ref_id === undefined ? {} : { ref_id: args.ref_id }),
-      }),
+    async (args: { type: string; action: string; data: Record<string, unknown>; content_source_id: number; ref_id?: number }) => {
+      const checked = validateContentUpdateInput(args);
+      if (!checked.ok) {
+        return textResult(checked.message, { code: "VALIDATION_ERROR", retryable: false, field: checked.field }, true);
+      }
+      return call(userId, "create-content-update", {
+        type: checked.type,
+        action: checked.action,
+        data: checked.data,
+        content_source_id: checked.content_source_id,
+        ...(checked.ref_id === undefined ? {} : { ref_id: checked.ref_id }),
+      });
+    },
   );
 
   server.registerTool(

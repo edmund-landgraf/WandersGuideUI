@@ -29,5 +29,8 @@ services:
         for dir in /wgui-fn/ext/_wgui-ext /wgui-fn/ext/wgui-ext-* /wgui-fn/export/_wgui-export /wgui-fn/export/wgui-export-*; do
           cp -a "$$dir" /home/deno/functions/;
         done;
+        for dir in /wgui-fn/ext/create-*; do
+          if [ -d "$$dir" ]; then cp -a "$$dir" /home/deno/functions/; fi
+        done;
         exec edge-runtime "$$@"
       - edge-runtime
