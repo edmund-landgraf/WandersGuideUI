@@ -7,7 +7,6 @@ import { isItemWeapon } from '@items/inv-utils';
 import { parseOtherDamage } from '@items/weapon-handler';
 import type { AbilityBlock, Character, Combatant, Encounter, EncounterFolder, LivingEntity } from '@schemas/content';
 import { sign } from '@utils/numbers';
-import { resolveAonHref } from '@utils/foundry-text';
 import { toLabel } from '@utils/strings';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { flatten } from 'lodash-es';
@@ -19,7 +18,8 @@ import { clearCombatantDrag, hasCombatantDrag, readCombatantDrag, writeCombatant
 import { ConfirmDialog } from './phase1-campaign-settings';
 import { encounterMasksCombatants, gmEncounterShownToPlayers, loadPhase1SheetCharacter, phase1Request } from './phase1-api';
 import { combatantDisplayName } from './phase1-initiative';
-import { catalogCreatureName, creatureStatBlockText } from './phase1-creature-defenses';
+import { creatureStatBlockText } from './phase1-creature-defenses';
+import { enemyCatalogHref } from './phase1-enemy-source';
 import { isContentStackOpen, useContentLinks } from './phase1-content-links';
 import { encounterDisplayName, encounterNamesMatch } from './phase1-encounter-title';
 import { ProseMarkdown } from './phase1-markdown';
@@ -1759,24 +1759,6 @@ function allyRows(encounter: Encounter | undefined, players: Character[]) {
   });
 }
 
-function referenceUrl(text: string | undefined) {
-  if (!text) return undefined;
-  const urls = [...text.matchAll(/https?:\/\/[^\s)\]>'"]+/gi)].map((match) => match[0].replace(/[.,;]+$/, ''));
-  const stored = urls.find((url) => /demiplane\.com|aonprd\.com|pathfinder2e\.com|(?:^|\/\/)pf2e\.com/i.test(url));
-  if (stored) return stored;
-  for (const match of text.matchAll(/\]\(([^)\s]+)\)/g)) {
-    const resolved = resolveAonHref(match[1]);
-    if (resolved && /aonprd\.com/i.test(resolved)) return resolved;
-  }
-  return undefined;
-}
-
-function archivesSearchUrl(name: string) {
-  const catalog = catalogCreatureName(name);
-  if (!catalog) return undefined;
-  return `https://2e.aonprd.com/Search.aspx?q=${encodeURIComponent(catalog)}`;
-}
-
 function storedImageUrl(text: string | undefined) {
   if (!text) return undefined;
   const markdown = text.match(/!\[[^\]]*]\((https?:\/\/[^)\s]+)\)/i)?.[1];
@@ -1787,10 +1769,7 @@ function storedImageUrl(text: string | undefined) {
 function enemySource(combatant: Combatant) {
   const creature = combatant.creature;
   const text = creature ? creatureStatBlockText(creature) : '';
-  const hazardUrl = combatant.hazard?.meta_data && typeof combatant.hazard.meta_data === 'object'
-    ? (combatant.hazard.meta_data as { source?: { url?: string } }).source?.url
-    : undefined;
-  const href = referenceUrl(text) ?? referenceUrl(hazardUrl) ?? archivesSearchUrl(combatantDisplayName(combatant));
+  const href = enemyCatalogHref(combatant, combatantDisplayName(combatant));
   const imageUrl = creature?.details?.image_url
     ?? creature?.details?.background_image_url
     ?? combatant.data?.details?.image_url
