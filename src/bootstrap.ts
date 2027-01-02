@@ -111,9 +111,8 @@ const bootEntry = location.pathname.startsWith('/updates')
     ? 'owlbear-auth'
     : location.pathname.startsWith('/shops')
       ? 'shops'
-      : location.pathname.startsWith('/phase0')
-        ? 'phase0'
-        : location.pathname.startsWith('/phase1') ||
+      : location.pathname.startsWith('/phase0') ||
+          location.pathname.startsWith('/phase1') ||
             location.pathname.startsWith('/tactics') ||
             location.pathname.startsWith('/sheet') ||
             location.pathname.startsWith('/builder') ||
@@ -135,9 +134,7 @@ const application = bootEntry === 'updates'
   ? import('./pages/OwlbearAuthPage.tsx')
     : bootEntry === 'shops'
     ? import('./pages/launcher/shops.tsx')
-    : bootEntry === 'phase0'
-      ? import('./pages/phase0/main.tsx')
-      : bootEntry === 'phase1'
+  : bootEntry === 'phase1'
         ? import('./pages/phase1/main.tsx')
         : import('./pages/launcher/main.tsx');
 

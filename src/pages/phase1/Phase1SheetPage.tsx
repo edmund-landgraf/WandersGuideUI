@@ -20,7 +20,7 @@ import { publicArtSrc } from '@utils/public-art-url';
 import { Phase1ArtworkOverlay, Phase1ArtworkPreview, Phase1BackgroundModal } from './phase1-background-modal';
 import { getAllBackgroundImages } from '@utils/background-images';
 import { parseTempHpInput } from './phase1-change-log';
-import { OLD_UI_ORIGIN } from '../phase-switch/PhaseViewSwitch';
+import { OLD_UI_ORIGIN } from './original-site';
 import { Phase1CssThemeToggle } from './Phase1CssThemeToggle';
 import { Phase1ThemeToggle } from './Phase1ThemeToggle';
 import { PHASE1_SHEET_ART_TONE_EVENT, persistSheetArtTone, readStoredSheetArtTone, type Phase1SheetArtTone } from './phase1-theme';
@@ -182,6 +182,7 @@ export function Phase1SheetPage() {
         resolve_current: next.resolve_current,
         meta_data: next.meta_data,
         roll_history: next.roll_history,
+        content_sources: next.content_sources,
       });
     }, 400);
   }
@@ -216,7 +217,7 @@ export function Phase1SheetPage() {
     return <SheetError title='Could not load sheet' body={message} />;
   }
   if (!character || !combatant) {
-    if (!session) return <CampaignSignIn variant='phase1' />;
+    if (!session) return <CampaignSignIn />;
     return <UnauthorizedSheet />;
   }
 
@@ -549,7 +550,18 @@ export function Phase1SheetPage() {
         </div>
         <div className='border border-t-0 border-p1-border bg-p1-inset p-2'>
           {tab === 'Skills' && <SkillsActionsPanel combatant={combatant} />}
-          {tab === 'Inventory' && <InventoryPanel combatant={combatant} itemActions={itemActions} status={statusQuery.data ?? null} />}
+          {tab === 'Inventory' && (
+            <InventoryPanel
+              combatant={combatant}
+              itemActions={itemActions}
+              status={statusQuery.data ?? null}
+              enabledBookIds={character.content_sources?.enabled ?? []}
+              onEnabledBooksChange={canEdit ? (enabled) => patchCharacter((current) => ({
+                ...current,
+                content_sources: { ...current.content_sources, enabled },
+              })) : undefined}
+            />
+          )}
           {tab === 'Spells' && <SpellsPanel combatant={combatant} spellActions={spellActions} />}
           {tab === 'Feats' && <AbilitiesPanel combatant={combatant} />}
           {tab === 'Companions' && (

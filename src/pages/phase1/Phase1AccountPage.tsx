@@ -27,7 +27,7 @@ const SWATCHES = [
 export function Phase1AccountPage() {
   const session = useAuthSession();
   if (session === undefined) return <div className='grid min-h-screen place-items-center bg-p1-page text-sm text-p1-muted'>Loading...</div>;
-  if (!session) return <CampaignSignIn variant='phase1' />;
+  if (!session) return <CampaignSignIn />;
   return (
     <div className='min-h-screen bg-p1-page text-p1-text'>
       <WorkspaceHeader label='Account' />

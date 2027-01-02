@@ -151,7 +151,7 @@ export default function AddItemsModal({
             }}
             extraFilterFn={(item) => isItemVisible('CHARACTER', item)}
             onSelect={(item) => {
-              handleAddItem(item, 'GIVE');
+              handleAddItem(item, 'BUY');
             }}
             onClose={() => {
               setAdvancedSearchOpen(false);

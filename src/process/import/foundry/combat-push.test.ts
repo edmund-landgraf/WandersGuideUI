@@ -7,7 +7,7 @@ const combat: FoundryPushCombat = {
   worldId: 'world-a',
   name: 'Ambush',
   combatants: [
-    { kind: 'character', actorId: 'actor1', name: 'Val', initiative: 12, actor: { name: 'Val' } },
+    { kind: 'character', actorId: 'actor1', name: 'Val', initiative: 12, hp: 8, actor: { name: 'Val' } },
     { kind: 'creature', name: 'Goblin Warrior', disposition: -1, initiative: 8, hp: 4 },
     { kind: 'creature', name: 'Two Names', disposition: 1 },
   ],
@@ -30,7 +30,7 @@ describe('foundry combat push roster', () => {
       ]),
       hazards: new Map(),
     });
-    expect(roster.list[0]).toMatchObject({ type: 'CHARACTER', character: 9, ally: true, initiative: 12 });
+    expect(roster.list[0]).toMatchObject({ type: 'CHARACTER', character: 9, ally: true, initiative: 12, data: { hp_current: 8, name: 'Val' } });
     expect(roster.list[1]).toMatchObject({ type: 'CREATURE', ally: false, initiative: 8 });
     expect((roster.list[1].creature as { hp_current?: number }).hp_current).toBe(4);
     expect(roster.skipped).toEqual([{ name: 'Two Names', reason: 'no single catalog match' }]);

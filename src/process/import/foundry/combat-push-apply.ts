@@ -1,5 +1,6 @@
 import type { Character, Creature, Encounter, Hazard } from '@schemas/content';
 import { ensurePhase1PublicUser, phase1Request, savePhase1Encounter } from '@pages/phase1/phase1-api';
+import { uniqueMonsterCatalogMatch } from '@pages/phase1/phase1-monster-image';
 import { GUIDE_BLUE } from '@constants/data';
 import {
   buildFoundryIdentitySeed,
@@ -13,7 +14,6 @@ import { fillFoundryBuilderChoices } from './foundry-choices';
 import { loadFoundryReverseLookup } from './foundry-reverse';
 import { findImportedCharacter, foundryMeta, planImportWrite, planSinglePc } from './single-pc';
 import {
-  combatUpdateForCharacter,
   foundryEncounterMeta,
   linkedFoundryEncounter,
   pickExactNamedRow,
@@ -25,11 +25,12 @@ import {
 } from './combat-push';
 
 async function catalogRow<T extends { name?: string | null }>(name: string, type?: 'hazard'): Promise<T | null> {
+  if (!type && !(await uniqueMonsterCatalogMatch(name))) return null;
   const rows = await phase1Request<T[]>('find-creature', type ? { name, type } : { name });
   return pickExactNamedRow(rows, name);
 }
 
-/** First push imports the actor. A later push only returns the existing character id. */
+/** First push imports the actor. A later push only copies the stored character id onto the encounter. */
 export async function characterIdForPush(
   row: FoundryPushCharacter,
   worldId: string,
@@ -37,11 +38,7 @@ export async function characterIdForPush(
   accessToken: string | undefined,
 ): Promise<number | null> {
   const existing = findImportedCharacter(characters, worldId, row.actorId);
-  if (existing?.id != null) {
-    const patch = combatUpdateForCharacter(existing, row.combat);
-    if (patch) await phase1Request('update-character', { id: existing.id, ...patch }, accessToken);
-    return existing.id;
-  }
+  if (existing?.id != null) return existing.id;
   if (!row.actor) return null;
   const plan = planSinglePc(row.actor, worldId);
   const decision = planImportWrite(plan, undefined);

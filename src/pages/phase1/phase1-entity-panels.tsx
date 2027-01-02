@@ -782,7 +782,19 @@ export type InventoryItemActions = {
   updateCoins?: (coins: Inventory['coins']) => void;
 };
 
-export function InventoryPanel({ combatant, itemActions, status }: { combatant: PopulatedCombatant; itemActions?: InventoryItemActions; status?: Phase1CreatureStatus | null }) {
+export function InventoryPanel({
+  combatant,
+  itemActions,
+  status,
+  enabledBookIds,
+  onEnabledBooksChange,
+}: {
+  combatant: PopulatedCombatant;
+  itemActions?: InventoryItemActions;
+  status?: Phase1CreatureStatus | null;
+  enabledBookIds?: number[];
+  onEnabledBooksChange?: (enabled: number[]) => void;
+}) {
   const detailsAvailable = hasFullEntityDetails(combatant);
   const [query, setQuery] = useState('');
   const [invTab, setInvTabState] = useState(persistedInventoryTab);
@@ -903,7 +915,7 @@ export function InventoryPanel({ combatant, itemActions, status }: { combatant: 
         x={menu.x}
         y={menu.y}
         equipped={menu.item.isEquipped}
-        canEquip={!menu.item.isFormula}
+        canEquip={menu.item.canEquip}
         nested={inventoryItemIsNested(topLevelItems, menu.item.key)}
         containers={inventoryContainerTargets(topLevelItems, menu.item.key)}
         canEdit={Boolean(itemActions.updateItem)}
@@ -967,6 +979,9 @@ export function InventoryPanel({ combatant, itemActions, status }: { combatant: 
     {adding && itemActions?.addItem && (
       <SelectAddItemsModal
         inventory={combatant.data.inventory}
+        characterId={combatant.type === 'CHARACTER' ? (combatant.data as Character).id : undefined}
+        enabledBookIds={enabledBookIds ?? (combatant.type === 'CHARACTER' ? (combatant.data as Character).content_sources?.enabled : undefined) ?? []}
+        onEnabledBooksChange={onEnabledBooksChange}
         onAdd={async (item, type, coins) => {
           await itemActions.addItem?.(item, type, coins);
           setInvTab(isItemContainer(item) ? 'containers' : 'carried');
@@ -1509,10 +1524,14 @@ function ItemModal({ item, actions, onClose }: { item: Phase1InvItem; actions?: 
               {item.traitNames.map((trait) => <Tag key={trait}>{trait}</Tag>)}
             </div>
           </div>
-          {actions && !item.isFormula && (
+          {actions && (item.canEquip || item.canInvest) && (
             <div className='flex shrink-0 flex-wrap items-center gap-1.5'>
-              <button type='button' className='h-8 border border-p1-border px-3 text-xs font-semibold text-p1-text hover:bg-p1-hover' onClick={() => actions.toggleEquipped(item)}>{item.isEquipped ? 'Unequip' : 'Equip'}</button>
-              <button type='button' className='h-8 border border-p1-border px-3 text-xs font-semibold text-p1-text hover:bg-p1-hover' onClick={() => actions.toggleInvested(item)}>{item.isInvested ? 'Uninvest' : 'Invest'}</button>
+              {item.canEquip && (
+                <button type='button' className='h-8 border border-p1-border px-3 text-xs font-semibold text-p1-text hover:bg-p1-hover' onClick={() => actions.toggleEquipped(item)}>{item.isEquipped ? 'Unequip' : 'Equip'}</button>
+              )}
+              {item.canInvest && (
+                <button type='button' className='h-8 border border-p1-border px-3 text-xs font-semibold text-p1-text hover:bg-p1-hover' onClick={() => actions.toggleInvested(item)}>{item.isInvested ? 'Uninvest' : 'Invest'}</button>
+              )}
             </div>
           )}
           <button ref={closeRef} className='icon-button shrink-0' onClick={onClose} title='Close item'><X size={18} /></button>

@@ -27,13 +27,13 @@
 
 ## 1. Product boundaries and architecture
 
-WGUI is a parallel frontend for Wanderer's Guide's Pathfinder and Starfinder Second Edition character and campaign data. It retains the existing character builder and sheet's underlying model and rules engine, adds Phase 1 campaign and encounter workflows, and exposes integrations for external clients. Phase 0 is the parity/read-oriented interface. Phase 1 is the replacement workspace; it is not an independent character database or a separate rules implementation. A character saved via a builder, sheet, or authorized MCP tool should be readable through the same underlying records. Encounter-local runtime state is intentionally distinct from the enduring character sheet.
+WGUI is a parallel frontend for Wanderer's Guide's Pathfinder and Starfinder Second Edition character and campaign data. It retains the existing character builder and sheet's underlying model and rules engine, provides the Phase 1 campaign and encounter workspace, and exposes integrations for external clients. It is not an independent character database or a separate rules implementation. A character saved via a builder, sheet, or authorized MCP tool should be readable through the same underlying records. Encounter-local runtime state is intentionally distinct from the enduring character sheet.
 
 WGUI is not a full virtual tabletop or an adventure authoring system. Foundry owns scene/token/tabletop execution, AMBA owns authored adventure structure, and WGUI owns WGUI character builds, campaign membership and its own encounter records. The external PF2 catalog/mapping pipeline has separate ownership. An integration must not silently substitute one system's IDs or copy a transient value back into a durable record.
 
 ```mermaid
 flowchart TD
-    B[Browser] --> R[React router and Phase 0 / Phase 1 / legacy UI]
+    B[Browser] --> R[React router and Phase 1 / legacy UI]
     R --> E[Shared character operations and variable engine]
     R --> Q[Query/cache and request adapters]
     E --> C[Content packages and selections]
@@ -93,7 +93,6 @@ See [package.json](../package.json), [tactics-mcp/package.json](../tactics-mcp/p
 | Area | Responsibility |
 | --- | --- |
 | `src/main.tsx`, `src/App.tsx` | Bootstrap, routing, shared application providers and UI |
-| `src/pages/phase0/` | Existing-data parity/read-oriented campaign interface |
 | `src/pages/phase1/` | Campaign, encounter, sheet, builder, stat block, tactics and homebrew adaptations |
 | `src/pages/character_builder/`, `src/pages/character_sheet/` | Original builder/sheet implementation and reusable behavior |
 | `src/pages/launcher/` | Shop generation, export, syndication and launcher-related features |
@@ -115,7 +114,7 @@ The routes below come from `src/main.tsx` and the README. Lazy routing separates
 | Route | Purpose / entry |
 | --- | --- |
 | `/` | Home/launcher and root router |
-| `/phase0`, `/phase0/campaign/:campaignId`, `/phase0/campaign/:campaignId/encounters/:encounterId` | Parity campaign and encounter views |
+| `/phase0/*` | Temporary redirects to the equivalent Phase 1 route |
 | `/phase1` | Replacement campaign index |
 | `/phase1/characters` | Character list |
 | `/phase1/encounters`, `/phase1/encounters/:encounterId` | Standalone encounter list and detail |
@@ -626,7 +625,7 @@ The following automatically extracted index lists discovered paths and selected 
 - [src/pages/launcher/shops-public.tsx](../src/pages/launcher/shops-public.tsx)
 - [src/pages/launcher/shops-syndicate.ts](../src/pages/launcher/shops-syndicate.ts)
 - [src/pages/launcher/shops.tsx](../src/pages/launcher/shops.tsx)
-- [src/pages/phase-switch/PhaseViewSwitch.tsx](../src/pages/phase-switch/PhaseViewSwitch.tsx)
+- [src/pages/phase1/original-site.ts](../src/pages/phase1/original-site.ts)
 - [src/pages/phase1/FoundryImportDialog.tsx](../src/pages/phase1/FoundryImportDialog.tsx)
 - [src/pages/phase1/Phase1AccountPage.tsx](../src/pages/phase1/Phase1AccountPage.tsx)
 - [src/pages/phase1/Phase1App.tsx](../src/pages/phase1/Phase1App.tsx)

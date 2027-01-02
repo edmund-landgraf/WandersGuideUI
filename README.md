@@ -6,13 +6,14 @@ This repo keeps the existing character builder and character sheet as the source
 
 ## Interfaces
 
-The local launcher at `/` lets you pick which UI to run:
+The local launcher at `/` opens the current workspace:
 
 | Route | Name | Purpose |
 | --- | --- | --- |
-| `/` | Launcher | Choose Phase 0 or Phase 1 |
-| `/phase0` | Parity clone | Read-only check of current campaign and encounter data |
-| `/phase1` | Replacement workspace | New campaign / encounter UI (Tailwind) |
+| `/` | Launcher | Open the current workspace |
+| `/phase1` | Campaign workspace | Campaigns, encounters, characters and combat |
+
+Old `/phase0` URLs temporarily redirect to their equivalent `/phase1` URL.
 
 Phase 1 routes:
 

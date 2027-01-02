@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { loadMonsterArtVariant, monsterArtPath, monsterArtStaleTime, pickMonsterRow, storedMonsterArtId } from './phase1-monster-image';
+import { describe, expect, it, vi } from 'vitest';
+import { loadMonsterArtVariant, monsterArtPath, monsterArtStaleTime, pickMonsterRow, storedMonsterArtId, uniqueMonsterCatalogMatch } from './phase1-monster-image';
 
 describe('PF2 creature art identity', () => {
   it('routes custom signed IDs to user-monsters for both image sizes', () => {
@@ -61,5 +61,21 @@ describe('verified creature portrait recovery', () => {
   it('expires missing artwork sooner than verified artwork', () => {
     expect(monsterArtStaleTime({ state: { data: null } })).toBe(30_000);
     expect(monsterArtStaleTime({ state: { data: { monsterId: 42 } } })).toBe(300_000);
+  });
+});
+
+describe('uniqueMonsterCatalogMatch', () => {
+  it('accepts one catalog name and rejects two levels of the same name', async () => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      const name = new URL(String(url), 'http://localhost').searchParams.get('name');
+      const rows = name === 'Goblin Warrior'
+        ? [{ MonsterId: 1, Name: 'Goblin Warrior', Level: -1 }]
+        : [{ MonsterId: 2, Name: 'Two Names', Level: 1 }, { MonsterId: 3, Name: 'Two Names', Level: 3 }];
+      return { ok: true, json: async () => ({ rows }) } as Response;
+    });
+    vi.stubGlobal('fetch', fetchImpl);
+    expect(await uniqueMonsterCatalogMatch('Goblin Warrior')).toBe(true);
+    expect(await uniqueMonsterCatalogMatch('Two Names')).toBe(false);
+    vi.unstubAllGlobals();
   });
 });

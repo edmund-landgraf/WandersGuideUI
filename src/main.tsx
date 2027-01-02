@@ -80,30 +80,6 @@ const router = createBrowserRouter([
     lazy: () => import('./pages/OwlbearAuthPage.tsx'),
   },
   {
-    path: '/phase0',
-    lazy: () => import('@pages/phase0/Phase0CampaignPage.tsx'),
-  },
-  {
-    path: '/phase0/campaign/:campaignId',
-    lazy: async () => {
-      const mod = await import('@pages/phase0/Phase0CampaignPage.tsx');
-      return { Component: mod.CampaignComponent };
-    },
-    loader: async ({ params }: { params: any }) => {
-      return { campaignId: params.campaignId };
-    },
-  },
-  {
-    path: '/phase0/campaign/:campaignId/encounters/:encounterId',
-    lazy: async () => {
-      const mod = await import('@pages/phase0/Phase0CampaignPage.tsx');
-      return { Component: mod.CampaignComponent };
-    },
-    loader: async ({ params }: { params: any }) => {
-      return { campaignId: params.campaignId, encounterId: params.encounterId };
-    },
-  },
-  {
     path: '/tactics/:campaignId/:encounterId',
     lazy: async () => {
       const { Phase1Shell } = await import('@pages/phase1/Phase1App');

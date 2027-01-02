@@ -22,7 +22,6 @@ The existing character builder and full PC character sheet remain authoritative.
 - A player edits only their own PC state.
 - A GM can see and edit every campaign participant and encounter combatant. Existing character RLS permits a campaign owner to update characters joined to that campaign; UI commands must still enforce intended field boundaries.
 - Players cannot edit enemies.
-- Phase 0 remains read-only and runs beside the old UI on port 5194.
 
 The backend currently enforces a one-campaign slot cap in `create-campaign`. The API authentication documentation still says free users receive zero campaign/encounter creates, so that documentation is stale and must be corrected before release.
 
@@ -146,7 +145,7 @@ Resolved: selecting a PC, NPC, or creature loads the same read-only detail tabs 
 
 The inspector respects the existing access boundary: GMs receive full joined-PC data, players receive their own full PC data, and other party members expose combat-facing summaries without private notes, inventory, spells, or build data.
 
-No Phase 0 or encounter implementation may change PC rest, spell, or global character-sheet behavior.
+No encounter implementation may change PC rest, spell, or global character-sheet behavior.
 
 ## Joining and Adding PCs
 
@@ -325,13 +324,6 @@ The redesign must explicitly separate:
 Define what happens when AMBA re-imports a creature used by a live encounter. Recommended behavior: preserve mutable encounter state and update only immutable/source fields after an explicit GM refresh.
 
 ## Implementation Phases
-
-### Phase 0: read-only parity
-
-- Parallel frontend on port 5194.
-- Tailwind CSS and shadcn/ui foundation.
-- Read-only campaign list, roster, encounter list, grid, PC links, creature details, and resizable master/detail layout.
-- No mutations.
 
 ### Phase 1: canonical routes and secure read model
 

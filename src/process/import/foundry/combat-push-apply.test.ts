@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Character, Encounter } from '@schemas/content';
 import { phase1Request, savePhase1Encounter } from '@pages/phase1/phase1-api';
+import { uniqueMonsterCatalogMatch } from '@pages/phase1/phase1-monster-image';
 import { applyFoundryCombatPush } from './combat-push-apply';
 import type { FoundryPushCombat } from './combat-push';
 
@@ -8,6 +9,10 @@ vi.mock('@pages/phase1/phase1-api', () => ({
   ensurePhase1PublicUser: vi.fn(async () => undefined),
   phase1Request: vi.fn(),
   savePhase1Encounter: vi.fn(),
+}));
+
+vi.mock('@pages/phase1/phase1-monster-image', () => ({
+  uniqueMonsterCatalogMatch: vi.fn(async (name: string) => name === 'Goblin Warrior'),
 }));
 
 const request = vi.mocked(phase1Request);
@@ -60,8 +65,9 @@ describe('applyFoundryCombatPush', () => {
     expect(result.encounter.id).toBe(11);
     expect(result.encounter.campaign_id).toBeNull();
     expect(result.encounter.combatants.list).toHaveLength(2);
-    expect(result.encounter.combatants.list[0]).toMatchObject({ type: 'CHARACTER', character: 9, initiative: 12 });
+    expect(result.encounter.combatants.list[0]).toMatchObject({ type: 'CHARACTER', character: 9, initiative: 12, data: { hp_current: 8 } });
     expect(result.encounter.combatants.list[1]).toMatchObject({ type: 'CREATURE', ally: false, initiative: 8 });
+    expect(uniqueMonsterCatalogMatch).toHaveBeenCalledWith('Goblin Warrior');
     expect(result.message).toContain('Skipped Two Names');
     expect(result.linkedActorIds).toEqual(['actor1']);
     expect(request).toHaveBeenCalledWith('create-encounter', expect.objectContaining({ campaign_id: null }), undefined);
@@ -91,5 +97,7 @@ describe('applyFoundryCombatPush', () => {
     });
     expect(save).toHaveBeenCalled();
     expect(request).not.toHaveBeenCalledWith('create-encounter', expect.anything(), expect.anything());
+    expect(request).not.toHaveBeenCalledWith('update-character', expect.anything(), expect.anything());
+    expect(request).not.toHaveBeenCalledWith('create-character', expect.anything(), expect.anything());
   });
 });

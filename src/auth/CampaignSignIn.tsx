@@ -15,11 +15,7 @@ const PROVIDER_LABELS: Record<OAuthProvider, string> = {
   github: 'Sign in with GitHub',
 };
 
-type CampaignSignInProps = {
-  variant: 'phase0' | 'phase1';
-};
-
-export function CampaignSignIn({ variant }: CampaignSignInProps) {
+export function CampaignSignIn() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [mode, setMode] = useState<'signin' | 'register'>('signin');
   const [error, setError] = useState('');
@@ -107,32 +103,19 @@ export function CampaignSignIn({ variant }: CampaignSignInProps) {
     }
   }
 
-  const isPhase0 = variant === 'phase0';
-  const shellClass = isPhase0
-    ? 'min-h-screen bg-slate-950 px-6 py-10 text-slate-100'
-    : 'grid min-h-screen place-items-center bg-p1-page px-6 text-p1-text';
-  const formClass = isPhase0
-    ? 'mx-auto max-w-md rounded-md border border-slate-800 bg-slate-900 p-6'
-    : 'w-full max-w-sm border border-p1-border bg-p1-surface p-7';
-  const labelClass = isPhase0 ? 'mt-6 block text-sm text-slate-300' : 'mt-6 block text-xs text-p1-muted';
-  const inputClass = isPhase0
-    ? 'mt-2 h-10 w-full rounded-md border border-slate-700 bg-slate-950 px-3'
-    : 'mt-2 h-10 w-full border border-p1-border bg-p1-header px-3 text-p1-text';
-  const errorClass = isPhase0 ? 'mt-4 text-sm text-red-300' : 'mt-4 text-xs text-p1-danger-soft';
-  const oauthButtonClass = isPhase0
-    ? 'flex h-10 w-full items-center justify-center gap-3 rounded-md border border-slate-700 bg-slate-950 px-3 text-sm font-medium text-slate-100 transition hover:border-slate-500 hover:bg-slate-900 disabled:opacity-50'
-    : 'flex h-10 w-full items-center justify-center gap-3 border border-p1-border bg-p1-header px-3 text-sm font-medium text-p1-text transition hover:border-p1-accent/40 hover:bg-p1-surface disabled:opacity-50';
-  const dividerClass = isPhase0 ? 'my-5 border-t border-slate-800' : 'my-5 border-t border-p1-border';
-  const submitClass = isPhase0
-    ? 'mt-6 h-10 w-full rounded-md bg-sky-600 font-semibold text-white hover:bg-sky-500 disabled:opacity-50'
-    : 'mt-6 h-10 w-full bg-p1-accent font-semibold text-p1-accent-ink hover:bg-p1-accent-soft disabled:opacity-50';
-  const backLinkClass = isPhase0
-    ? 'mt-5 block text-center text-sm text-slate-400 hover:text-slate-200'
-    : 'mt-5 block text-center text-xs text-p1-muted hover:text-p1-text';
-  const fieldLabelClass = isPhase0 ? 'mt-4 block text-sm text-slate-300' : 'mt-4 block text-xs text-p1-muted';
-  const messageClass = isPhase0 ? 'mt-4 text-sm text-sky-300' : 'mt-4 text-xs text-p1-accent';
+  const shellClass = 'grid min-h-screen place-items-center bg-p1-page px-6 text-p1-text';
+  const formClass = 'w-full max-w-sm border border-p1-border bg-p1-surface p-7';
+  const labelClass = 'mt-6 block text-xs text-p1-muted';
+  const inputClass = 'mt-2 h-10 w-full border border-p1-border bg-p1-header px-3 text-p1-text';
+  const errorClass = 'mt-4 text-xs text-p1-danger-soft';
+  const oauthButtonClass = 'flex h-10 w-full items-center justify-center gap-3 border border-p1-border bg-p1-header px-3 text-sm font-medium text-p1-text transition hover:border-p1-accent/40 hover:bg-p1-surface disabled:opacity-50';
+  const dividerClass = 'my-5 border-t border-p1-border';
+  const submitClass = 'mt-6 h-10 w-full bg-p1-accent font-semibold text-p1-accent-ink hover:bg-p1-accent-soft disabled:opacity-50';
+  const backLinkClass = 'mt-5 block text-center text-xs text-p1-muted hover:text-p1-text';
+  const fieldLabelClass = 'mt-4 block text-xs text-p1-muted';
+  const messageClass = 'mt-4 text-xs text-p1-accent';
 
-  if (!isPhase0 && mode === 'register') {
+  if (mode === 'register') {
     return (
       <div className={shellClass}>
         <form className={formClass} method='post' autoComplete='on' onSubmit={register}>
@@ -198,21 +181,9 @@ export function CampaignSignIn({ variant }: CampaignSignInProps) {
   return (
     <div className={shellClass}>
       <form className={formClass} method='post' autoComplete='on' onSubmit={submit}>
-        {isPhase0 ? (
-          <>
-            <div className='inline-flex rounded-md border border-slate-700 px-2 py-0.5 text-xs uppercase tracking-wide text-slate-400'>
-              Phase 0 read-only
-            </div>
-            <h1 className='mt-4 text-2xl font-semibold'>Sign in to view campaigns</h1>
-            <p className='mt-2 text-sm text-slate-400'>Use the same account as the UI on port 5193.</p>
-          </>
-        ) : (
-          <>
-            <div className='text-[10px] font-semibold uppercase text-p1-accent'>Phase 1</div>
-            <h1 className='mt-2 text-2xl font-semibold'>Sign in</h1>
-            <p className='mt-2 text-sm text-p1-muted'>This parallel UI uses the same account and backend.</p>
-          </>
-        )}
+        <div className='text-[10px] font-semibold uppercase text-p1-accent'>Phase 1</div>
+        <h1 className='mt-2 text-2xl font-semibold'>Sign in</h1>
+        <p className='mt-2 text-sm text-p1-muted'>This parallel UI uses the same account and backend.</p>
 
         <div className='mt-6 space-y-3'>
           {ENABLED_OAUTH_PROVIDERS.map((provider) => (
@@ -245,7 +216,7 @@ export function CampaignSignIn({ variant }: CampaignSignInProps) {
             defaultValue=''
           />
         </label>
-        <label className={isPhase0 ? 'mt-4 block text-sm text-slate-300' : 'mt-4 block text-xs text-p1-muted'}>
+        <label className='mt-4 block text-xs text-p1-muted'>
           Password
           <input
             className={inputClass}
@@ -261,19 +232,17 @@ export function CampaignSignIn({ variant }: CampaignSignInProps) {
         <button className={submitClass} disabled={busy || Boolean(oauthBusy)} type='submit'>
           {busy ? 'Signing in...' : 'Sign in with Email'}
         </button>
-        {!isPhase0 && (
-          <button
-            type='button'
-            className={`${backLinkClass} underline`}
-            onClick={() => {
-              setMode('register');
-              setError('');
-              setMessage('');
-            }}
-          >
-            Don't have an account? Sign up
-          </button>
-        )}
+        <button
+          type='button'
+          className={`${backLinkClass} underline`}
+          onClick={() => {
+            setMode('register');
+            setError('');
+            setMessage('');
+          }}
+        >
+          Don't have an account? Sign up
+        </button>
         <a href='/' className={backLinkClass}>
           Back to interface chooser
         </a>

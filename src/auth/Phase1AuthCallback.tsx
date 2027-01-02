@@ -16,6 +16,6 @@ export function Phase1AuthCallback() {
   if (session === undefined) {
     return <div className='grid min-h-screen place-items-center bg-p1-page text-sm text-p1-muted'>Signing in...</div>;
   }
-  if (!session) return <CampaignSignIn variant='phase1' />;
+  if (!session) return <CampaignSignIn />;
   return <Navigate to={next} replace />;
 }

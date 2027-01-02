@@ -2,7 +2,7 @@ import { publicArtSrc, publicStorageOrigin } from '@utils/public-art-url';
 
 const LOCAL_PATHFINDER_PREFIX = '/local-pf';
 
-function pathfinderApiOrigin() {
+export function pathfinderApiOrigin() {
   if (typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname)) {
     return LOCAL_PATHFINDER_PREFIX;
   }
@@ -72,6 +72,21 @@ export function pickMonsterRow(rows: MonsterRow[], name: string) {
   if (id == null) return null;
   const exact = exactMonsterRows(rows, name).filter((row) => row.MonsterId === id);
   return exact.find((row) => row.ImageUrl) ?? exact[0] ?? null;
+}
+
+/** One PF2e catalog name after searching `/api/monsters` and `/api/npcs`. Reprints at the same level count as one. A miss or two different creatures is false. */
+export async function uniqueMonsterCatalogMatch(name: string): Promise<boolean> {
+  const trimmed = name.trim();
+  if (!trimmed) return false;
+  try {
+    const [monsters, npcs] = await Promise.all([
+      searchCreatures('/api/monsters', trimmed),
+      searchCreatures('/api/npcs', trimmed),
+    ]);
+    return monsterArtIds([...monsters, ...npcs], trimmed).length > 0;
+  } catch {
+    return false;
+  }
 }
 
 export function monsterArtPath(monsterId: number, size: 'thumb' | 'full' = 'full') {

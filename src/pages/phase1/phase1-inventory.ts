@@ -1,5 +1,5 @@
 import { priceToString } from '@items/currency-handler';
-import { getBulkLimit, getDefaultContainerContents, getItemBulk, getItemQuantity, isItemContainer, isItemWithQuantity, labelizeBulk } from '@items/inv-utils';
+import { getBulkLimit, getDefaultContainerContents, getItemBulk, getItemQuantity, isItemContainer, isItemEquippable, isItemInvestable, isItemWithQuantity, labelizeBulk } from '@items/inv-utils';
 import type { Inventory, InventoryItem, Item } from '@schemas/content';
 import { cloneDeep } from 'lodash-es';
 import { preparePhase1Entity, type Phase1EntityCombatant } from './phase1-entity';
@@ -78,6 +78,8 @@ export type Phase1InvItem = {
   isEquipped: boolean;
   isFormula: boolean;
   isInvested: boolean;
+  canEquip: boolean;
+  canInvest: boolean;
     isContainer: boolean;
     bulkIgnored: boolean;
     unselectable: boolean;
@@ -153,6 +155,8 @@ function mapInvItem(
     isEquipped: entry.is_equipped,
     isFormula: entry.is_formula,
     isInvested: entry.is_invested,
+    canEquip: !entry.is_formula && isItemEquippable(item),
+    canInvest: !entry.is_formula && isItemInvestable(item),
     isContainer: isItemContainer(item),
     bulkIgnored: isItemContainer(item) && isContainerBulkFullyIgnored(item),
     unselectable: Boolean(item.meta_data?.unselectable),

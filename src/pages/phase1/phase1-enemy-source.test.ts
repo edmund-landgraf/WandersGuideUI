@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Combatant, Creature } from '@schemas/content';
-import { enemyCatalogHref, isCustomCampaignCreature, pf2CreatureSearchUrl } from './phase1-enemy-source';
+import { archivesCreatureIdUrl, enemyCatalogHref, isCustomCampaignCreature, lookupEnemyCatalogHref } from './phase1-enemy-source';
 
 function creature(partial: Partial<Creature> & Pick<Creature, 'name'>): Creature {
   return {
@@ -39,15 +39,11 @@ function combatant(row: Creature): Combatant {
   } as Combatant;
 }
 
-describe('custom encounter enemy links', () => {
-  it('sends AMBA custom creatures to PF2 Search instead of Archives of Nethys', () => {
-    const row = creature({ name: 'Lesser Cyclopian Scorpion (1)' });
+describe('encounter enemy catalog links', () => {
+  it('does not invent a search URL when a custom creature has no id', () => {
+    const row = creature({ name: 'Vault-Scale Scavenger' });
     expect(isCustomCampaignCreature(row)).toBe(true);
-    expect(enemyCatalogHref(combatant(row), 'Lesser Cyclopian Scorpion (1)')).toBe(
-      pf2CreatureSearchUrl('Lesser Cyclopian Scorpion (1)'),
-    );
-    expect(enemyCatalogHref(combatant(row), 'Lesser Cyclopian Scorpion (1)')).toContain('pf2.unwhelm.online');
-    expect(enemyCatalogHref(combatant(row), 'Lesser Cyclopian Scorpion (1)')).not.toContain('aonprd.com');
+    expect(enemyCatalogHref(combatant(row), 'Vault-Scale Scavenger')).toBeUndefined();
   });
 
   it('uses a stored PF2 monster page when the custom creature already has one', () => {
@@ -61,17 +57,16 @@ describe('custom encounter enemy links', () => {
     expect(enemyCatalogHref(combatant(row), 'Sootbound Custodian')).toBe('https://pf2.unwhelm.online/monsters/-1012');
   });
 
-  it('ignores an Archives of Nethys URL on a custom creature', () => {
+  it('ignores Archives of Nethys search URLs', () => {
+    expect(archivesCreatureIdUrl('https://2e.aonprd.com/Search.aspx?q=Vault-Scale%20Scavenger')).toBeUndefined();
     const row = creature({
-      name: 'Lesser Cyclopian Scorpion',
-      details: { description: 'https://2e.aonprd.com/Search.aspx?q=Lesser%20Cyclopian%20Scorpion' },
+      name: 'Vault-Scale Scavenger',
+      details: { description: 'https://2e.aonprd.com/Search.aspx?q=Vault-Scale%20Scavenger' },
     });
-    expect(enemyCatalogHref(combatant(row), 'Lesser Cyclopian Scorpion')).toBe(
-      pf2CreatureSearchUrl('Lesser Cyclopian Scorpion'),
-    );
+    expect(enemyCatalogHref(combatant(row), 'Vault-Scale Scavenger')).toBeUndefined();
   });
 
-  it('keeps Archives of Nethys links for official creatures', () => {
+  it('keeps Archives of Nethys ID links for official creatures', () => {
     const row = creature({
       name: 'Goblin Warrior',
       content_source_id: 1,
@@ -79,5 +74,41 @@ describe('custom encounter enemy links', () => {
     });
     expect(isCustomCampaignCreature(row)).toBe(false);
     expect(enemyCatalogHref(combatant(row), 'Goblin Warrior')).toBe('https://2e.aonprd.com/Monsters.aspx?ID=3101');
+  });
+
+  it('does not fall back to Archives of Nethys search for an official creature with no id', () => {
+    const row = creature({
+      name: 'Goblin Warrior',
+      content_source_id: 1,
+    });
+    expect(enemyCatalogHref(combatant(row), 'Goblin Warrior')).toBeUndefined();
+  });
+
+  it('looks up a PF2 id for a custom creature and an Archives id for an official creature', async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('Vault-Scale')) {
+        return new Response(JSON.stringify({ rows: [{ MonsterId: -1040, Name: 'Vault-Scale Scavenger' }] }));
+      }
+      if (url.includes('Goblin')) {
+        return new Response(JSON.stringify({
+          rows: [{ MonsterId: 1731, AonId: 232, AonUrl: 'https://2e.aonprd.com/Monsters.aspx?ID=232', Name: 'Goblin Warrior' }],
+        }));
+      }
+      return new Response(JSON.stringify({ rows: [] }));
+    }) as typeof fetch;
+    try {
+      const custom = creature({ name: 'Vault-Scale Scavenger' });
+      expect(await lookupEnemyCatalogHref(combatant(custom), 'Vault-Scale Scavenger (1)')).toBe(
+        'https://pf2.unwhelm.online/monsters/-1040',
+      );
+      const official = creature({ name: 'Goblin Warrior', content_source_id: 1 });
+      expect(await lookupEnemyCatalogHref(combatant(official), 'Goblin Warrior')).toBe(
+        'https://2e.aonprd.com/Monsters.aspx?ID=232',
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 });

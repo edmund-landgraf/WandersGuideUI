@@ -70,7 +70,7 @@ import { appendChangeLog, characterCombatFieldsFromEntity, createChangeLogEntry,
 import { appendActionLog, createActionLogEntry, currentActionRound, removeActionLogEntry, type ActionLogDraft } from './phase1-action-log';
 import { maxCombatantStats, maxEntityStats, resetCombatant, resetEntityCombatState, resolveResetMaxHp } from './phase1-encounter-reset';
 import { CombatantChangeLogFooter, EditableValueWithNote, GridHpEditPopover, RoundNoteField } from './phase1-change-log-ui';
-import { PhaseViewSwitch } from '../phase-switch/PhaseViewSwitch';
+import { OriginalSiteLink } from './OriginalSiteLink';
 import { ConfirmDialog, SettingsSurface } from './phase1-campaign-settings';
 import { orderEncounters, Phase1CampaignHome, Phase1CreatureStatWindow, Phase1PcStatWindow } from './phase1-campaign-home';
 import { Phase1PcStatBlocksModal } from './phase1-pc-stat-blocks';
@@ -319,7 +319,7 @@ export function Phase1IndexPage() {
   }
 
   if (session === undefined) return <LoadingScreen label='Loading session' />;
-  if (!session) return <CampaignSignIn variant='phase1' />;
+  if (!session) return <CampaignSignIn />;
   return (
     <div className='min-h-screen max-w-full overflow-x-hidden bg-p1-page text-p1-text'>
       <WorkspaceHeader section='campaigns' />
@@ -1340,7 +1340,7 @@ export function Phase1CharactersPage() {
   }
 
   if (session === undefined) return <LoadingScreen label='Loading session' />;
-  if (!session) return <CampaignSignIn variant='phase1' />;
+  if (!session) return <CampaignSignIn />;
   return (
     <div className='min-h-screen max-w-full overflow-x-hidden bg-p1-page text-p1-text'>
       <WorkspaceHeader section='characters' />
@@ -2042,7 +2042,7 @@ export function Phase1EncountersPage() {
   }
 
   if (session === undefined) return <LoadingScreen label='Loading session' />;
-  if (!session) return <CampaignSignIn variant='phase1' />;
+  if (!session) return <CampaignSignIn />;
   return (
     <div className='min-h-screen max-w-full overflow-x-hidden bg-p1-page text-p1-text'>
       <WorkspaceHeader section='encounters' />
@@ -2197,7 +2197,7 @@ export function Phase1StandaloneEncounterPage() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: encountersKey }),
   });
   if (session === undefined) return <LoadingScreen label='Loading session' />;
-  if (!session) return <CampaignSignIn variant='phase1' />;
+  if (!session) return <CampaignSignIn />;
   if (encounters.isLoading || players.isLoading) return <LoadingScreen label='Loading encounter' />;
   const error = encounters.error || players.error;
   if (error) return <PageError error={error} />;
@@ -2571,7 +2571,7 @@ export function Phase1CampaignPage() {
     setCopyPrompt('ask');
   }, [campaign.data, campaignId, session, copyPermission.data, copyPermission.isError]);
   if (session === undefined) return <LoadingScreen label='Loading session' />;
-  if (!session) return <CampaignSignIn variant='phase1' />;
+  if (!session) return <CampaignSignIn />;
   if (campaign.isLoading || players.isLoading || encounters.isLoading) return <LoadingScreen label='Loading campaign workspace' />;
   const error = campaign.error || players.error || encounters.error;
   if (error) return <PageError error={error} />;
@@ -4279,7 +4279,7 @@ export function WorkspaceHeader({ label, section, campaignId, encounterId, noteI
         </span>
         <Phase1ThemeToggle />
         <Phase1CssThemeToggle />
-        <PhaseViewSwitch current='phase1' section={section} campaignId={campaignId} encounterId={encounterId} noteIndex={noteIndex} viewingSettings={viewingSettings} />
+        <OriginalSiteLink section={section} campaignId={campaignId} encounterId={encounterId} noteIndex={noteIndex} viewingSettings={viewingSettings} />
         <Link to='/phase1/account' className='icon-button' title='Account'><User size={15} /></Link>
         <button className='icon-button' title='Switch account' onClick={() => void signOut()}><LogOut size={15} /></button>
       </div>

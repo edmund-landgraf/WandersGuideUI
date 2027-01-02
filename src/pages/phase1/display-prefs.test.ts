@@ -4,7 +4,6 @@ import { PHASE1_SHEET_ART_TONE_KEY, PHASE1_THEME_STORAGE_KEY } from './phase1-th
 import {
   applyDisplayPrefsFromUser,
   clearStoragePreservingDisplayPrefs,
-  PHASE1_PREFERRED_PHASE_KEY,
 } from './display-prefs';
 
 vi.mock('@requests/request-manager', () => ({
@@ -27,7 +26,6 @@ describe('display prefs', () => {
   it('keeps header theme choices through logout storage clear', () => {
     localStorage.setItem(PHASE1_THEME_STORAGE_KEY, 'parchment');
     localStorage.setItem(PHASE1_CSS_THEME_STORAGE_KEY, 'waitly');
-    localStorage.setItem(PHASE1_PREFERRED_PHASE_KEY, 'phase1');
     localStorage.setItem(PHASE1_SHEET_ART_TONE_KEY, 'light');
     localStorage.setItem('user-data', '{"id":1}');
     localStorage.setItem('unrelated', 'gone');
@@ -36,7 +34,6 @@ describe('display prefs', () => {
 
     expect(localStorage.getItem(PHASE1_THEME_STORAGE_KEY)).toBe('parchment');
     expect(localStorage.getItem(PHASE1_CSS_THEME_STORAGE_KEY)).toBe('waitly');
-    expect(localStorage.getItem(PHASE1_PREFERRED_PHASE_KEY)).toBe('phase1');
     expect(localStorage.getItem(PHASE1_SHEET_ART_TONE_KEY)).toBe('light');
     expect(localStorage.getItem('user-data')).toBeNull();
     expect(localStorage.getItem('unrelated')).toBeNull();
@@ -47,14 +44,12 @@ describe('display prefs', () => {
       site_theme: {
         phase1_theme: 'grey',
         phase1_css_theme: 'waitly',
-        preferred_phase: 'phase0',
         phase1_sheet_art_tone: 'light',
       },
     } as never);
 
     expect(localStorage.getItem(PHASE1_THEME_STORAGE_KEY)).toBe('grey');
     expect(localStorage.getItem(PHASE1_CSS_THEME_STORAGE_KEY)).toBe('waitly');
-    expect(localStorage.getItem(PHASE1_PREFERRED_PHASE_KEY)).toBe('phase0');
     expect(localStorage.getItem(PHASE1_SHEET_ART_TONE_KEY)).toBe('light');
   });
 

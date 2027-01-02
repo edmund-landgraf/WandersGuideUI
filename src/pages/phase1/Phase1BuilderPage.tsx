@@ -9,7 +9,7 @@ import { uniq } from 'lodash-es';
 import { Home, Hammer } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { OLD_UI_ORIGIN } from '../phase-switch/PhaseViewSwitch';
+import { OLD_UI_ORIGIN } from './original-site';
 import { Phase1BuilderLevels } from './phase1-builder-levels';
 import { Phase1BuilderPicks } from './phase1-builder-picks';
 import { Phase1BuilderHomeFields } from './phase1-builder-settings';
@@ -32,7 +32,7 @@ export function Phase1BuilderWorkspace({
   const session = useAuthSession();
   if (session === undefined) return <Centered>Loading session…</Centered>;
   if (!Number.isFinite(characterId)) return <Centered>Invalid character id.</Centered>;
-  if (!session && !embedded) return <CampaignSignIn variant='phase1' />;
+  if (!session && !embedded) return <CampaignSignIn />;
   return <Phase1BuilderInner characterId={characterId} embedded={embedded} seed={seed} />;
 }
 

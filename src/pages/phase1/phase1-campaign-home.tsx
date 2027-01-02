@@ -19,7 +19,7 @@ import { ConfirmDialog } from './phase1-campaign-settings';
 import { encounterMasksCombatants, gmEncounterShownToPlayers, loadPhase1SheetCharacter, phase1Request } from './phase1-api';
 import { combatantDisplayName } from './phase1-initiative';
 import { creatureStatBlockText } from './phase1-creature-defenses';
-import { enemyCatalogHref } from './phase1-enemy-source';
+import { enemyCatalogHref, lookupEnemyCatalogHref } from './phase1-enemy-source';
 import { isContentStackOpen, useContentLinks } from './phase1-content-links';
 import { encounterDisplayName, encounterNamesMatch } from './phase1-encounter-title';
 import { ProseMarkdown } from './phase1-markdown';
@@ -1880,7 +1880,24 @@ function RosterArtModal({ name, url, onClose }: { name: string; url: string; onC
 
 function RosterTable({ kind, encounter, players, mask, onOpenArt }: { kind: RosterHover['kind']; encounter: Encounter | undefined; players: Character[]; mask: boolean; onOpenArt: (name: string, url: string) => void }) {
   const allies = kind === 'allies' ? allyRows(encounter, players) : [];
-  const enemies = kind === 'enemies' ? enemyRows(encounter, mask) : [];
+  const storedEnemies = kind === 'enemies' ? enemyRows(encounter, mask) : [];
+  const missingHref = storedEnemies.filter((row) => !row.href);
+  const catalogLookups = useQueries({
+    queries: missingHref.map((row) => ({
+      queryKey: ['phase1-enemy-catalog-id', row.id, row.artName],
+      enabled: kind === 'enemies' && !mask,
+      queryFn: async () => {
+        const combatant = encounter?.combatants?.list?.find((entry) => entry._id === row.id);
+        if (!combatant) return undefined;
+        return lookupEnemyCatalogHref(combatant, row.artName);
+      },
+    })),
+  });
+  const lookedUpHref = new Map(missingHref.map((row, index) => [row.id, catalogLookups[index]?.data]));
+  const enemies = storedEnemies.map((row) => ({
+    ...row,
+    href: row.href ?? lookedUpHref.get(row.id),
+  }));
   return (
     <table className='w-full border-collapse text-xs'>
       <thead className='text-[10px] uppercase text-p1-faint'>

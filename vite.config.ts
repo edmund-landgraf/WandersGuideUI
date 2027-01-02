@@ -261,5 +261,10 @@ export default defineConfig(({ mode }) => ({
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.ts'],
+    server: {
+      fs: {
+        allow: [path.resolve(__dirname, '..')],
+      },
+    },
   },
 }));

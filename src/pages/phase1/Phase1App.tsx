@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { isRouteErrorResponse, Link, Outlet, RouterProvider, createBrowserRouter, useRouteError } from 'react-router-dom';
+import { isRouteErrorResponse, Link, Navigate, Outlet, RouterProvider, createBrowserRouter, useLocation, useRouteError } from 'react-router-dom';
 import { Phase1CampaignPage, Phase1CharactersPage, Phase1EncountersPage, Phase1IndexPage, Phase1StandaloneEncounterPage } from './Phase1Workspace';
 import { Phase1SheetPage } from './Phase1SheetPage';
 import { Phase1StatBlockPage } from './Phase1StatBlockPage';
@@ -17,6 +17,7 @@ import { ensurePhase1PublicUser } from './phase1-api';
 import { applyDisplayPrefsFromUser } from './display-prefs';
 import { applyPhase1CssTheme, readStoredPhase1CssTheme } from './phase1-css-theme';
 import { applyPhase1Theme, readStoredPhase1Theme } from './phase1-theme';
+import { phase0RedirectPath } from './original-site';
 import { startPhase1BackgroundFontDetector } from './phase1-bg-contrast';
 import { OperationErrorModalHost } from '@utils/operation-error-modal';
 import { Phase1AdminPage } from '@pages/admin_panel/players/Phase1AdminPage';
@@ -91,12 +92,19 @@ function Phase1RouteError() {
   );
 }
 
+function Phase0Redirect() {
+  const location = useLocation();
+  const pathname = phase0RedirectPath(location.pathname);
+  return <Navigate replace to={{ pathname, search: location.search, hash: location.hash }} />;
+}
+
 const router = createBrowserRouter([
   {
     element: <Phase1Shell />,
     errorElement: <Phase1RouteError />,
     children: [
       { path: '/', Component: Phase1AuthCallback },
+      { path: '/phase0/*', Component: Phase0Redirect },
       { path: '/phase1', Component: Phase1IndexPage },
       { path: '/phase1/account', Component: Phase1AccountPage },
       { path: '/phase1/homebrew', Component: Phase1HomebrewPage },

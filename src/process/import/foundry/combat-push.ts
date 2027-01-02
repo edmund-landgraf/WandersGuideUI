@@ -71,12 +71,19 @@ function withInitiative<T extends Combatant>(combatant: T, initiative: number | 
   return { ...combatant, initiative };
 }
 
-export function characterPushCombatant(actorId: string, characterId: number, initiative: number | undefined): Combatant {
+export function characterPushCombatant(
+  actorId: string,
+  characterId: number,
+  initiative: number | undefined,
+  hp?: number,
+  name?: string,
+): Combatant {
   return withInitiative({
     _id: actorId,
     type: 'CHARACTER',
     ally: true,
     character: characterId,
+    ...(hp !== undefined ? { data: { name: name ?? '', hp_current: hp } as Combatant['data'] } : {}),
   }, initiative);
 }
 
@@ -128,7 +135,7 @@ export function rosterFromPush(input: {
         skipped.push({ name: row.name || row.actorId, reason: 'player character was not imported' });
         continue;
       }
-      list.push(characterPushCombatant(row.actorId, characterId, row.initiative));
+      list.push(characterPushCombatant(row.actorId, characterId, row.initiative, row.hp, row.name));
       continue;
     }
     const catalog = row.kind === 'hazard' ? input.hazards.get(row.name) : input.creatures.get(row.name);
